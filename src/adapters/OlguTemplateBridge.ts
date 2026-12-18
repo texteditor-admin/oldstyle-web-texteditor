@@ -20,6 +20,85 @@ export interface OlguDynamicServerTemplate {
   options?: Partial<LockedTemplateOptions>;
 }
 
+const BIRIM_CACHE_TTL_MS = 300_000;
+const BIRIM_CACHE = new Map<string, { fetchedAt: number; birim: any | null }>();
+const BIRIM_INFLIGHT = new Map<string, Promise<any | null>>();
+
+function getCachedBirim(birimId: string | null): any | null {
+  if (!birimId) return null;
+  const entry = BIRIM_CACHE.get(birimId);
+  if (!entry) return null;
+  if (Date.now() - entry.fetchedAt > BIRIM_CACHE_TTL_MS) {
+    BIRIM_CACHE.delete(birimId);
+    return null;
+  }
+  return entry.birim;
+}
+
+function hasFreshBirimCache(birimId: string | null): boolean {
+  if (!birimId) return true;
+  const entry = BIRIM_CACHE.get(birimId);
+  if (!entry) return false;
+  if (Date.now() - entry.fetchedAt > BIRIM_CACHE_TTL_MS) {
+    BIRIM_CACHE.delete(birimId);
+    return false;
+  }
+  return true;
+}
+
+function fetchOlguBirimById(birimId: string): Promise<any | null> {
+  if (!birimId) return Promise.resolve(null);
+  const existing = BIRIM_CACHE.get(birimId);
+  if (existing && Date.now() - existing.fetchedAt <= BIRIM_CACHE_TTL_MS) {
+    return Promise.resolve(existing.birim);
+  }
+  const inflight = BIRIM_INFLIGHT.get(birimId);
+  if (inflight) return inflight;
+
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const ajax = win?.jQuery?.ajax;
+  if (typeof ajax !== 'function') {
+    return Promise.resolve(null);
+  }
+
+  const promise = new Promise<any | null>((resolve) => {
+    try {
+      const req = ajax.call(win.jQuery, {
+        url: `/api/ebys/birim/?id=${encodeURIComponent(birimId)}`,
+        type: 'GET',
+        dataType: 'json',
+        cache: false
+      });
+
+      const onSuccess = (res: any) => {
+        const birimObj = res && typeof res === 'object' ? (res.Data || res) : null;
+        BIRIM_CACHE.set(birimId, { fetchedAt: Date.now(), birim: birimObj || null });
+        resolve(birimObj || null);
+      };
+
+      const onError = () => {
+        BIRIM_CACHE.set(birimId, { fetchedAt: Date.now(), birim: null });
+        resolve(null);
+      };
+
+      if (typeof req?.done === 'function' && typeof req?.fail === 'function') {
+        req.done(onSuccess).fail(onError);
+      } else if (typeof req?.then === 'function') {
+        req.then(onSuccess, onError);
+      } else {
+        resolve(null);
+      }
+    } catch {
+      resolve(null);
+    }
+  }).finally(() => {
+    BIRIM_INFLIGHT.delete(birimId);
+  });
+
+  BIRIM_INFLIGHT.set(birimId, promise);
+  return promise;
+}
+
 const SERVER_TEMPLATE_TTL_MS = 60_000;
 const SERVER_TEMPLATE_CACHE = new Map<string, { fetchedAt: number; tpl: OlguDynamicServerTemplate | null }>();
 const SERVER_TEMPLATE_INFLIGHT = new Map<string, Promise<OlguDynamicServerTemplate | null>>();
@@ -184,12 +263,29 @@ function readKendoValue(selector: string, root: ParentNode): string {
   return (el.value || '').trim();
 }
 
+function readKendoRawValue(selector: string, root: ParentNode): string {
+  const el = root.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(selector);
+  if (!el) return '';
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  if (win?.jQuery) {
+    try {
+      const jq = win.jQuery(el);
+      const widget = jq.data('kendoDropDownList') || jq.data('kendoComboBox');
+      if (widget && typeof widget.value === 'function') {
+        const val = String(widget.value() ?? '').trim();
+        if (val) return val;
+      }
+    } catch {}
+  }
+  return (el.value || '').trim();
+}
+
 function tryGetBelgeDuzenleModel(): { belge?: any; birim?: any; dtsIlgiler?: any; dtsEkler?: any; dtsDagitimlar?: any; dsBelgeOnaylari?: any } | null {
   try {
     const win = window as any;
     if (typeof win.require === 'function' && win.require.defined && win.require.defined('modules/ebys/belge-duzenle')) {
       const view = win.require('modules/ebys/belge-duzenle');
-      const m = view?.model;
+      const m = view?.model || view?.viewModel;
       if (m) {
         return {
           belge: m.get ? m.get('belge') : m.belge,
@@ -205,6 +301,26 @@ function tryGetBelgeDuzenleModel(): { belge?: any; birim?: any; dtsIlgiler?: any
   return null;
 }
 
+function tryGetBelgeIslemleriBirim(): { birim?: any; birimId?: string } | null {
+  try {
+    const win = window as any;
+    if (typeof win.require === 'function' && win.require.defined && win.require.defined('modules/ebys/belgeislemleri')) {
+      const view = win.require('modules/ebys/belgeislemleri');
+      const m = view?.model || view?.viewModel;
+      if (m) {
+        const rawBirimId = m.get ? m.get('BirimId') : m.BirimId;
+        const birimId = rawBirimId !== undefined && rawBirimId !== null && Number(rawBirimId) > 0 ? String(rawBirimId) : undefined;
+        let birim = m.get ? m.get('EbysBirimi') : m.EbysBirimi;
+        if (!birim && birimId && typeof m.dsBirimler?.get === 'function') {
+          birim = m.dsBirimler.get(Number(birimId)) || m.dsBirimler.get(birimId);
+        }
+        return { birim, birimId };
+      }
+    }
+  } catch {}
+  return null;
+}
+
 export function extractOlguDocumentData(
   targetEl: HTMLElement,
   instanceName?: string
@@ -212,6 +328,8 @@ export function extractOlguDocumentData(
   data: OlguTemplateData;
   suggestedPreset: string;
   templateId: string | null;
+  birimId: string | null;
+  needsBirimFetch: boolean;
 } {
   const doc = targetEl.ownerDocument || document;
   const scopeRoot: ParentNode =
@@ -219,8 +337,26 @@ export function extractOlguDocumentData(
     doc;
 
   const modelCtx = tryGetBelgeDuzenleModel();
+  const islemlerCtx = tryGetBelgeIslemleriBirim();
   const belge = modelCtx?.belge;
-  const birim = modelCtx?.birim;
+
+  const dropdownBirimId = readKendoRawValue('#birimlerDropDown', doc);
+  const rawBirimIdCandidate =
+    modelCtx?.birim?.Id ??
+    belge?.BirimId ??
+    islemlerCtx?.birim?.Id ??
+    islemlerCtx?.birimId ??
+    (dropdownBirimId && /^\d+$/.test(dropdownBirimId) ? dropdownBirimId : null);
+
+  const birimId: string | null =
+    rawBirimIdCandidate !== null &&
+    rawBirimIdCandidate !== undefined &&
+    Number(rawBirimIdCandidate) > 0
+      ? String(rawBirimIdCandidate)
+      : null;
+
+  const cachedBirim = getCachedBirim(birimId);
+  const birim = modelCtx?.birim || cachedBirim || islemlerCtx?.birim || null;
 
   // Logo URL
   const logoImg = doc.querySelector<HTMLImageElement>('.page-logo img.logo-default');
@@ -257,8 +393,17 @@ export function extractOlguDocumentData(
   const gizlilik = /tasnif|normal|yok/i.test(gizlilikRaw) ? '' : gizlilikRaw.toUpperCase();
 
   // Birim bilgileri
+  const dropdownUnitName = readKendoValue('#birimlerDropDown', doc);
+  const liveUnitName = (
+    birim?.BaslikTanimi ||
+    birim?.Tanim ||
+    belge?.BirimTanimi ||
+    dropdownUnitName ||
+    ''
+  ).trim();
+  const hasRealUnit = Boolean(liveUnitName);
   const kurumAdi = (birim?.UstBirimTanimi || 'KEMALPAŞA BELEDİYESİ').trim();
-  const yaziBasligi = (birim?.BaslikTanimi || birim?.Tanim || 'Bilgi İşlem Müdürlüğü').trim();
+  const yaziBasligi = liveUnitName || 'Gönderen Müdürlük';
 
   // İlgiler (#belgeDuzenle-ilgiler-table)
   const ilgiLines: string[] = [];
@@ -413,7 +558,22 @@ export function extractOlguDocumentData(
     (doc.querySelector('.username')?.textContent || '').trim();
   const parsedBilgi = parsePersonWithTitle(bilgiAlinacakText).split('<br />');
   const bilgiKisi = parsedBilgi[0] || escapeHtml(bilgiAlinacakText);
-  const bilgiUnvan = parsedBilgi[1] || `${escapeHtml(yaziBasligi)} Personeli`;
+  let bilgiUnvan = parsedBilgi[1] || '';
+  if (!bilgiUnvan && dsOnay && dsOnay.length > 0 && bilgiKisi) {
+    const targetLower = bilgiAlinacakText.replace(/\s*\([^)]*\)\s*$/, '').trim().toLocaleLowerCase('tr-TR');
+    for (let i = 0; i < dsOnay.length; i++) {
+      const row = dsOnay[i];
+      const kisi = String(row.KullaniciTanimi || '').trim().toLocaleLowerCase('tr-TR');
+      const unvan = String(row.Unvan || row.KullaniciUnvani || '').trim();
+      if (kisi && targetLower && kisi === targetLower && unvan) {
+        bilgiUnvan = escapeHtml(unvan);
+        break;
+      }
+    }
+  }
+  if (!bilgiUnvan) {
+    bilgiUnvan = hasRealUnit ? `${escapeHtml(yaziBasligi)} Personeli` : 'Müdürlük Personeli';
+  }
 
   // Ek İçerik kontrolü (editor1 düzenlenirken editor2 varsa ekle)
   const win = typeof window !== 'undefined' ? (window as any) : null;
@@ -472,7 +632,7 @@ export function extractOlguDocumentData(
       ElektronikImzaliMi: true,
       EletronikImzaliMi: true,
       KarekodYazdirilacakMi: false,
-      KurumKepHesabi: 'kemalpasabel@hs01.kep.tr',
+      KurumKepHesabi: escapeHtml(birim?.KepHesabi || 'kemalpasabel@hs01.kep.tr'),
       BilgiAlinacakKisi: bilgiKisi,
       BilgiAlinacakKisiUnvani: bilgiUnvan,
       BilgiAlinacakKisiTelefonu: ''
@@ -482,7 +642,7 @@ export function extractOlguDocumentData(
       Adres2: escapeHtml(birim?.Adres2 || 'Kemalpaşa/İzmir'),
       TelefonNo1: escapeHtml(birim?.TelefonNo1 || '444 8877'),
       FaksNo: escapeHtml(birim?.FaksNo || '0232 8781031'),
-      EPosta: escapeHtml(birim?.EPosta || 'bilgiislem@izmir-kemalpasa.bel.tr'),
+      EPosta: escapeHtml(birim?.EPosta || 'mudurluk@izmir-kemalpasa.bel.tr'),
       InternetAdresi: escapeHtml(birim?.InternetAdresi || 'www.izmir-kemalpasa.bel.tr')
     }
   };
@@ -503,10 +663,15 @@ export function extractOlguDocumentData(
     olurlar.length > 0
   );
 
+  const needsBirimFetch = Boolean(
+    birimId &&
+    !(birim?.EPosta && (birim?.BaslikTanimi || birim?.Tanim))
+  );
+
   if (win) {
     if (hasLiveFormMetadata) {
-      win.__OLDSTYLE_LAST_OLGU_DOC__ = { data, suggestedPreset, templateId };
-    } else if (win.__OLDSTYLE_LAST_OLGU_DOC__?.data) {
+      win.__OLDSTYLE_LAST_OLGU_DOC__ = { data, suggestedPreset, templateId, birimId };
+    } else if (win.__OLDSTYLE_LAST_OLGU_DOC__?.data && (!birimId || !win.__OLDSTYLE_LAST_OLGU_DOC__?.birimId || birimId === win.__OLDSTYLE_LAST_OLGU_DOC__?.birimId)) {
       // İmza öncesi pdf-editor modalında Belge Düzenle DOM'da değilse son bilinen belge bilgilerini kullan
       const cached = win.__OLDSTYLE_LAST_OLGU_DOC__;
       const cb = cached.data.Belge || {};
@@ -557,7 +722,7 @@ export function extractOlguDocumentData(
     }
   }
 
-  return { data, suggestedPreset, templateId };
+  return { data, suggestedPreset, templateId, birimId, needsBirimFetch };
 }
 
 export function attachOlguTemplateBridge(
@@ -610,6 +775,18 @@ export function attachOlguTemplateBridge(
       cachedServerTpl || undefined
     );
     editor.setLockedTemplate(spec);
+
+    if (
+      extracted.needsBirimFetch &&
+      extracted.birimId &&
+      !hasFreshBirimCache(extracted.birimId) &&
+      typeof win?.jQuery?.ajax === 'function'
+    ) {
+      fetchOlguBirimById(extracted.birimId).then((fetchedBirim) => {
+        if (!fetchedBirim || destroyed || editor.state === 'destroyed') return;
+        scheduleUpdate();
+      });
+    }
 
     if (
       targetTemplateId &&
@@ -748,6 +925,18 @@ export function attachOlguTemplateBridge(
       : latest.templateId;
     const spec = buildLockedTemplateFromPreset(resolvedKey, latest.data);
     editor.setLockedTemplate(spec);
+
+    if (
+      extracted.needsBirimFetch &&
+      extracted.birimId &&
+      !hasFreshBirimCache(extracted.birimId) &&
+      typeof win?.jQuery?.ajax === 'function'
+    ) {
+      fetchOlguBirimById(extracted.birimId).then((fetchedBirim) => {
+        if (!fetchedBirim || destroyed || editor.state === 'destroyed') return;
+        scheduleUpdate();
+      });
+    }
 
     if (targetTemplateId && !serverTemplateAuthBlocked && typeof win?.jQuery?.ajax === 'function') {
       fetchOlguServerTemplate(targetTemplateId).then((serverTpl) => {

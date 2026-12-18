@@ -859,7 +859,7 @@ export class ResmiYaziEditor extends Emitter {
     const defaultSpec = buildLockedTemplateFromPreset('GIDEN', {
       Kurum: { KurumAdi: 'KEMALPAŞA BELEDİYESİ' },
       Belge: {
-        YaziBasligi: 'Bilgi İşlem Müdürlüğü',
+        YaziBasligi: 'Gönderen Müdürlük',
         Sayi: 'Taslak',
         KonuMetni: 'Resmi Yazı Önizleme',
         Muhatap: 'BAŞKANLIK MAKAMINA',
@@ -871,7 +871,7 @@ export class ResmiYaziEditor extends Emitter {
         Adres2: 'Kemalpaşa/İzmir',
         TelefonNo1: '444 8877',
         FaksNo: '0232 8781031',
-        EPosta: 'bilgiislem@izmir-kemalpasa.bel.tr',
+        EPosta: 'mudurluk@izmir-kemalpasa.bel.tr',
         InternetAdresi: 'www.izmir-kemalpasa.bel.tr'
       }
     });
@@ -883,7 +883,7 @@ export class ResmiYaziEditor extends Emitter {
     const spec = buildLockedTemplateFromPreset(presetKey, data || {
       Kurum: { KurumAdi: 'KEMALPAŞA BELEDİYESİ' },
       Belge: {
-        YaziBasligi: 'Bilgi İşlem Müdürlüğü',
+        YaziBasligi: 'Gönderen Müdürlük',
         Sayi: 'Taslak',
         KonuMetni: 'Resmi Yazı Önizleme',
         Muhatap: presetKey === 'MUDURLUK_OLUR' ? 'MÜDÜRLÜK MAKAMINA' : 'BAŞKANLIK MAKAMINA',
@@ -895,7 +895,7 @@ export class ResmiYaziEditor extends Emitter {
         Adres2: 'Kemalpaşa/İzmir',
         TelefonNo1: '444 8877',
         FaksNo: '0232 8781031',
-        EPosta: 'bilgiislem@izmir-kemalpasa.bel.tr',
+        EPosta: 'mudurluk@izmir-kemalpasa.bel.tr',
         InternetAdresi: 'www.izmir-kemalpasa.bel.tr'
       }
     });
