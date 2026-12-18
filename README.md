@@ -34,6 +34,27 @@
 
 ![Resmi Yazışma Standardı](docs/assets/resmi-yazisma-standardi.jpg)
 
+<br/>
+
+### 🔒 4. Kilitli Canlı A4 EBYS Şablon Önizlemesi (Dokunulmaz Antet & İmza Katmanı)
+*EBYS belge şablonlarından gelen **üst antet, logo, sayı, tarih, konu, muhatap, imza, ekler, dağıtım ve OLUR** blokları `contenteditable="false"` salt okunur katman olarak gerçek A4 sayfasına yerleştirilir; kullanıcı yalnızca ortadaki gövde alanını düzenler. Editörün `getData()` çıktısı ve geri alma (`Ctrl+Z`) geçmişi ise veritabanına yine **yalnızca saf içerik HTML'i** olarak temiz aktarılır.*
+
+![Kilitli Canlı A4 EBYS Şablon Önizlemesi](docs/assets/ebys-locked-template.png)
+
+<br/>
+
+### ⚠️ 5. Bölüm Bazlı Canlı Sayfa Taşması Tespiti & PDF Kalibrasyonu
+*Bölüm bazlı sayfalama motoru gövde metninin hemen ardından **İmza, Ekler, Dağıtım, Arz ve OLUR** bloklarını ayrı bölümler halinde yerleştirir ve PDF çıktısı (`Telerik ReportViewer`) ile kalibre edilmiş kenar boşluğu ve satır aralığıyla hesaplar. Örneğin imza ve ekler 1. sayfada kalıp yalnızca **OLUR** bloğu 2. sayfaya taştığında, editör fiziksel 2. sayfayı açar ve alt durum çubuğunda `⚠️ İmza/Ek bloğu 2. sayfaya taştı!` uyarısı verir.*
+
+![Bölüm Bazlı Sayfa Taşması Tespiti ve PDF Kalibrasyonu](docs/assets/ebys-template-overflow.png)
+
+<br/>
+
+### 📑 6. Şablon Uyumluluğu & Hızlı Geçiş Menüsü
+*Araç çubuğundaki **`🏛️ Canlı Şablon`** menüsü üzerinden **`Olur Yazısı`**, **`Giden Yazı`**, **`Müdürlük Olur Yazısı`** ve **`İlgili Makama`** şablonlarıyla birebir canlı önizleme arasında anlık geçiş yapılabilir; tek tıkla kilitli şablon önizleme açılıp kapatılabilir. Ayrıca `html_template_*` şablon tasarım ekranlarında (`textarea`) canlı sarma otomatik olarak devre dışı bırakılarak şablon ham kodlarının bozulması engellenir.*
+
+![EBYS Şablon Uyumluluğu ve Hızlı Geçiş Menüsü](docs/assets/ebys-template-switcher.png)
+
 </div>
 
 ---
@@ -44,6 +65,7 @@ Geleneksel web editörleri (CKEditor, TinyMCE, Quill vb.) metni aşağıya doğr
 
 **OldStyle Web Text Editor**, web tarayıcınızı tam teşekküllü bir masaüstü Word işlemcisine dönüştürür:
 - **Gerçek Çok Sayfalı A4 Motoru:** Yazı 1. sayfayı aştığında otomatik olarak 2. ve 3. fiziksel A4 sayfası açılır; silindiğinde sayfalar geri toplanır.
+- **Kilitli Canlı EBYS Şablon Önizleme & PDF Kalibrasyonu:** `Olur Yazısı`, `Giden Yazı`, `Müdürlük Olur Yazısı` ve `İlgili Makama` şablonlarının antet, imza, ekler ve OLUR bloklarını `contenteditable="false"` olarak A4 görünümüne yerleştirir; sayfa taşmalarını PDF çıktısıyla birebir yakalar, `getData()` çıktısını saf tutar ve `html_template_*` tanım ekranlarını otomatik olarak hariç tutar.
 - **CKEditor 4 Soketleme Adaptörü:** `window.CKEDITOR.replace(...)` ve `$('#txtMetin').ckeditor()` çağrılarını sıfır kod değişikliğiyle karşılar.
 - **Word (.docx OpenXML) İçe ve Dışa Aktarım:** Dahili motoru ile Word belgelerini format kaybetmeden açar ve doğrudan `.docx` olarak indirir.
 - **2025 Cumhurbaşkanlığı Resmî Yazışma Standartları:** 1.5 cm / 0.5 cm kenar boşlukları, 18 cm gövde alanı, 1.15 satır aralığı ve bağımsız satır hizalama cetveli varsayılan olarak gelir.
