@@ -1710,7 +1710,7 @@
 .rye-editable.rye-template-active .rye-page {
   padding-top: var(--rye-tpl-pad-top, 16mm);
   padding-right: var(--rye-tpl-pad-right, 16.5mm);
-  padding-bottom: var(--rye-tpl-pad-bottom, 45mm);
+  padding-bottom: var(--rye-tpl-pad-bottom, 51mm);
   padding-left: var(--rye-tpl-pad-left, 16mm);
   text-align: var(--rye-tpl-p-align, justify);
   line-height: var(--rye-tpl-line-height, 1.42);
@@ -1738,7 +1738,7 @@
 
 .rye-tpl-page-footer {
   position: absolute;
-  bottom: 7mm;
+  bottom: 13mm;
   left: var(--rye-tpl-pad-left, 16mm);
   right: var(--rye-tpl-pad-right, 16.5mm);
   height: var(--rye-tpl-footer-height, 32mm);
