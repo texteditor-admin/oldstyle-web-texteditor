@@ -10,6 +10,14 @@ import { TablePlugin } from './plugins/TablePlugin';
 import { Ruler } from './ui/Ruler';
 
 import { CKEDITOR_SHIM, CKEditorInstanceShim, initCKEditorShim, registerJQueryAdapter } from './adapters/CKEditorShim';
+import { attachOlguTemplateBridge, extractOlguDocumentData } from './adapters/OlguTemplateBridge';
+import {
+  OLGU_TEMPLATE_PRESETS,
+  buildLockedTemplateFromPreset,
+  renderOlguHtml,
+  splitOlguBodyTemplate
+} from './core/TemplateFrame';
+import type { LockedTemplateSpec, LockedTemplateOptions, OlguTemplateData } from './core/TemplateFrame';
 import { PrintManager } from './utils/PrintManager';
 
 // Brand aliases
@@ -32,14 +40,23 @@ export {
   CKEDITOR_SHIM as CKEDITOR,
   CKEditorInstanceShim,
   initCKEditorShim,
-  registerJQueryAdapter
+  registerJQueryAdapter,
+  attachOlguTemplateBridge,
+  extractOlguDocumentData,
+  OLGU_TEMPLATE_PRESETS,
+  buildLockedTemplateFromPreset,
+  renderOlguHtml,
+  splitOlguBodyTemplate
 };
 
 export type {
   EditorConfig,
   ModalOptions,
   CollaboratorUser,
-  CollaborationConfig
+  CollaborationConfig,
+  LockedTemplateSpec,
+  LockedTemplateOptions,
+  OlguTemplateData
 };
 
 // Attach to window for drop-in script tag inclusion (CKEditor & OldStyle drop-in)

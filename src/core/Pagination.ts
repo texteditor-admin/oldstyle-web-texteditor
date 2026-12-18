@@ -1,15 +1,84 @@
+import { LockedTemplateSpec } from './TemplateFrame';
+
+export interface PaginationChangeMeta {
+  bottomOverflowed: boolean;
+}
+
 export class PaginationManager {
   private editable: HTMLElement;
-  private onChange?: (currentPage: number, totalPages: number) => void;
+  private onChange?: (currentPage: number, totalPages: number, meta?: PaginationChangeMeta) => void;
   private maxContentHeightPx: number = 1047; // 297mm - 1.5cm üst - 0.5cm alt ≈ 1047px (96 DPI)
   private isRepaginating: boolean = false;
   private debounceTimer: any = null;
+  private templateSpec: LockedTemplateSpec | null = null;
+  private bottomOverflowedToNewPage: boolean = false;
 
-  constructor(editable: HTMLElement, onChange?: (currentPage: number, totalPages: number) => void) {
+  constructor(
+    editable: HTMLElement,
+    onChange?: (currentPage: number, totalPages: number, meta?: PaginationChangeMeta) => void
+  ) {
     this.editable = editable;
     this.onChange = onChange;
     this.measureDimensions();
     this.setupListeners();
+  }
+
+  private getEffectivePaddingCss(): string {
+    if (this.templateSpec && this.templateSpec.enabled) {
+      const o = this.templateSpec.options;
+      const top = o.marginTopMm + o.headerHeightMm;
+      const bottom = o.marginBottomMm + o.footerHeightMm;
+      return `${top}mm ${o.marginRightMm}mm ${bottom}mm ${o.marginLeftMm}mm`;
+    }
+    return '1.5cm 1.5cm 0.5cm 1.5cm';
+  }
+
+  public isLockedNode(el: Element): boolean {
+    return (
+      el.getAttribute('data-rye-locked') === 'true' ||
+      el.classList.contains('rye-page-footer-badge') ||
+      el.classList.contains('rye-page-break')
+    );
+  }
+
+  public setLockedTemplate(spec: LockedTemplateSpec | null): void {
+    this.templateSpec = spec;
+    const container = this.editable.closest('.rye-container') as HTMLElement | null;
+
+    if (spec && spec.enabled) {
+      this.editable.classList.add('rye-template-active');
+      const o = spec.options;
+      const top = o.marginTopMm + o.headerHeightMm;
+      const bottom = o.marginBottomMm + o.footerHeightMm;
+      if (container) {
+        container.style.setProperty('--rye-tpl-pad-top', `${top}mm`);
+        container.style.setProperty('--rye-tpl-pad-right', `${o.marginRightMm}mm`);
+        container.style.setProperty('--rye-tpl-pad-bottom', `${bottom}mm`);
+        container.style.setProperty('--rye-tpl-pad-left', `${o.marginLeftMm}mm`);
+        container.style.setProperty('--rye-tpl-header-top', `${o.marginTopMm}mm`);
+        container.style.setProperty('--rye-tpl-header-height', `${o.headerHeightMm}mm`);
+        container.style.setProperty('--rye-tpl-footer-height', `${o.footerHeightMm}mm`);
+        container.style.setProperty('--rye-tpl-p-indent', o.bodyTextIndent || '0');
+        container.style.setProperty('--rye-tpl-p-align', o.bodyTextAlign || 'justify');
+        container.style.setProperty('--rye-tpl-line-height', o.bodyLineHeight || '1.42');
+        container.style.setProperty('--rye-tpl-para-spacing', o.bodyParaSpacing || '11px');
+      }
+    } else {
+      this.editable.classList.remove('rye-template-active');
+      this.bottomOverflowedToNewPage = false;
+      this.editable.querySelectorAll('[data-rye-locked="true"]').forEach(el => el.remove());
+    }
+
+    this.measureDimensions();
+    this.repaginate();
+  }
+
+  public getLockedTemplate(): LockedTemplateSpec | null {
+    return this.templateSpec;
+  }
+
+  public isBottomOverflowed(): boolean {
+    return this.bottomOverflowedToNewPage;
   }
 
   private measureDimensions(): void {
@@ -20,7 +89,7 @@ export class PaginationManager {
       probe.style.visibility = 'hidden';
       probe.style.width = '210mm';
       probe.style.height = '297mm';
-      probe.style.padding = '1.5cm 1.5cm 0.5cm 1.5cm';
+      probe.style.padding = this.getEffectivePaddingCss();
       probe.style.boxSizing = 'border-box';
       document.body.appendChild(probe);
 
@@ -28,7 +97,7 @@ export class PaginationManager {
       const computed = window.getComputedStyle(probe);
       const paddingTop = parseFloat(computed.paddingTop) || 56.7;
       const paddingBottom = parseFloat(computed.paddingBottom) || 18.9;
-      this.maxContentHeightPx = Math.max(700, heightPx - paddingTop - paddingBottom);
+      this.maxContentHeightPx = Math.max(550, heightPx - paddingTop - paddingBottom);
       probe.remove();
     } catch {
       this.maxContentHeightPx = 1047;
@@ -95,24 +164,118 @@ export class PaginationManager {
       if (node.nodeType === Node.ELEMENT_NODE) {
         const el = node as HTMLElement;
         if (!el.classList.contains('rye-page')) {
-          lastPage.appendChild(el);
+          this.insertEditableBeforeTail(lastPage, el, false);
         }
       } else if (node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim()) {
         const p = document.createElement('p');
         p.textContent = node.nodeValue;
-        lastPage.appendChild(p);
+        this.insertEditableBeforeTail(lastPage, p, false);
         node.remove();
       }
     });
+
+    // İlk sayfada hiç düzenlenebilir düğüm kalmadıysa güvenli bir boş paragraf tut
+    if (this.getEditableChildren(pages[0]).length === 0) {
+      const p = document.createElement('p');
+      p.innerHTML = '<br>';
+      this.insertEditableBeforeTail(pages[0], p, false);
+    }
+  }
+
+  private isFlowMeasuredNode(c: Element): boolean {
+    return (
+      !c.classList.contains('rye-page-footer-badge') &&
+      !c.classList.contains('rye-page-break') &&
+      !c.classList.contains('rye-tpl-page-header') &&
+      !c.classList.contains('rye-tpl-page-footer')
+    );
+  }
+
+  private getEditableChildren(pageEl: HTMLElement): HTMLElement[] {
+    return Array.from(pageEl.children).filter(c => !this.isLockedNode(c)) as HTMLElement[];
+  }
+
+  private insertEditableBeforeTail(pageEl: HTMLElement, node: HTMLElement, atStart: boolean = false): void {
+    const tailAnchor =
+      pageEl.querySelector(':scope > .rye-tpl-bottom-block') ||
+      pageEl.querySelector(':scope > .rye-tpl-page-footer') ||
+      pageEl.querySelector(':scope > .rye-page-footer-badge');
+
+    if (atStart) {
+      const firstEditable = this.getEditableChildren(pageEl)[0];
+      if (firstEditable) {
+        pageEl.insertBefore(node, firstEditable);
+        return;
+      }
+    }
+
+    if (tailAnchor) {
+      pageEl.insertBefore(node, tailAnchor);
+    } else {
+      pageEl.appendChild(node);
+    }
+  }
+
+  private splitBottomSections(bottomHtml: string): { label: string; html: string }[] {
+    if (!bottomHtml || !bottomHtml.trim() || typeof document === 'undefined') {
+      return [];
+    }
+    const temp = document.createElement('div');
+    temp.innerHTML = bottomHtml;
+    const rawChildren = Array.from(temp.children).filter((el) => {
+      const txt = (el.textContent || '').replace(/[\u00A0\s]/g, '');
+      const hasMedia = Boolean(el.querySelector('img, table, hr, svg'));
+      return txt.length > 0 || hasMedia;
+    }) as HTMLElement[];
+
+    const sections: { label: string; html: string }[] = [];
+    for (let idx = 0; idx < rawChildren.length; idx++) {
+      const el = rawChildren[idx];
+      const txt = (el.textContent || '').replace(/\u00A0/g, ' ').trim();
+
+      // "Dağıtım :" başlığı ile hemen altındaki Gereği/Bilgi listesini birlikte tut
+      if (/^Dağıtım\s*:$/i.test(txt) && idx + 1 < rawChildren.length) {
+        const nextEl = rawChildren[idx + 1];
+        sections.push({
+          label: 'Dağıtım (Kilitli)',
+          html: el.outerHTML + nextEl.outerHTML
+        });
+        idx++;
+        continue;
+      }
+
+      let label = 'Şablon Alt Alanı (Kilitli)';
+      if (/\b(OLUR|GİDEN)\b/.test(txt) || /Uygun görüşle/i.test(txt)) {
+        label = 'Olur / Onay Makamı (Kilitli)';
+      } else if (/^Ek\s*:/i.test(txt)) {
+        label = 'Ekler (Kilitli)';
+      } else if (/^Dağıtım/i.test(txt)) {
+        label = 'Dağıtım (Kilitli)';
+      } else if (idx === 0) {
+        label = 'İmza Alanı (Kilitli)';
+      }
+
+      sections.push({ label, html: el.outerHTML });
+    }
+
+    return sections;
+  }
+
+  private createLockedEl(className: string, title: string, html: string): HTMLElement {
+    const el = document.createElement('div');
+    el.className = className;
+    el.setAttribute('data-rye-locked', 'true');
+    el.setAttribute('data-rye-label', title);
+    el.setAttribute('contenteditable', 'false');
+    el.innerHTML = html;
+    return el;
   }
 
   /**
    * Sayfanın kullanılabilir içerik yüksekliğini hesaplar
    */
   private getPageContentHeight(pageEl: HTMLElement): number {
-    const children = Array.from(pageEl.children).filter(
-      c => !c.classList.contains('rye-page-footer-badge') && !c.classList.contains('rye-page-break')
-    ) as HTMLElement[];
+    const children = Array.from(pageEl.children).filter(c => this.isFlowMeasuredNode(c)) as HTMLElement[];
 
     if (children.length === 0) return 0;
 
@@ -132,9 +295,7 @@ export class PaginationManager {
   }
 
   private isPageOverflowing(pageEl: HTMLElement): boolean {
-    const children = Array.from(pageEl.children).filter(
-      c => !c.classList.contains('rye-page-footer-badge') && !c.classList.contains('rye-page-break')
-    ) as HTMLElement[];
+    const children = Array.from(pageEl.children).filter(c => this.isFlowMeasuredNode(c)) as HTMLElement[];
 
     if (children.length === 0) return false;
 
@@ -203,6 +364,43 @@ export class PaginationManager {
       }
 
       let pages = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
+      const isTplActive = Boolean(this.templateSpec && this.templateSpec.enabled);
+
+      // Kilitli şablon alt bloğunu reflow öncesi geçici olarak ayır
+      this.editable.querySelectorAll('.rye-tpl-bottom-block').forEach(el => el.remove());
+
+      if (isTplActive && this.templateSpec && pages[0]) {
+        const page1 = pages[0];
+        let topBlock = page1.querySelector<HTMLElement>(':scope > .rye-tpl-top-block');
+        if (this.templateSpec.topHtml.trim()) {
+          if (!topBlock) {
+            topBlock = this.createLockedEl('rye-tpl-top-block', 'Şablon Üst Alanı (Kilitli)', this.templateSpec.topHtml);
+            page1.insertBefore(topBlock, page1.firstChild);
+          } else {
+            if (topBlock.innerHTML !== this.templateSpec.topHtml) {
+              topBlock.innerHTML = this.templateSpec.topHtml;
+            }
+            if (page1.firstChild !== topBlock) {
+              page1.insertBefore(topBlock, page1.firstChild);
+            }
+          }
+          topBlock.querySelectorAll('img').forEach((img) => {
+            if (!img.complete && !img.getAttribute('data-rye-img-hook')) {
+              img.setAttribute('data-rye-img-hook', '1');
+              img.addEventListener('load', () => this.scheduleRepaginate(), { once: true });
+            }
+          });
+        } else if (topBlock) {
+          topBlock.remove();
+        }
+        // Sonraki sayfalarda yanlışlıkla top-block kaldıysa temizle
+        for (let k = 1; k < pages.length; k++) {
+          pages[k].querySelectorAll(':scope > .rye-tpl-top-block').forEach(el => el.remove());
+        }
+      } else {
+        this.editable.querySelectorAll('[data-rye-locked="true"]').forEach(el => el.remove());
+        this.bottomOverflowedToNewPage = false;
+      }
 
       for (let i = 0; i < pages.length; i++) {
         const page = pages[i];
@@ -228,14 +426,14 @@ export class PaginationManager {
           let nextSibling: Node | null = topBlock === breakEl ? breakEl.nextElementSibling : topBlock.nextElementSibling;
           const toMove: HTMLElement[] = [];
           while (nextSibling) {
-            if (nextSibling.nodeType === Node.ELEMENT_NODE && !(nextSibling as HTMLElement).classList.contains('rye-page-footer-badge')) {
+            if (nextSibling.nodeType === Node.ELEMENT_NODE && !this.isLockedNode(nextSibling as Element)) {
               toMove.push(nextSibling as HTMLElement);
             }
             nextSibling = nextSibling.nextSibling;
           }
 
           toMove.forEach(el => {
-            nextPage.appendChild(el);
+            this.insertEditableBeforeTail(nextPage, el, false);
           });
 
           // breakEl'i DOM'dan kaldır
@@ -247,9 +445,7 @@ export class PaginationManager {
         let movedDueToOverflow = false;
         while (this.isPageOverflowing(page) && safetyCounter < 100) {
           safetyCounter++;
-          const contentChildren = Array.from(page.children).filter(
-            c => !c.classList.contains('rye-page-footer-badge') && !c.classList.contains('rye-page-break')
-          ) as HTMLElement[];
+          const contentChildren = this.getEditableChildren(page);
 
           if (contentChildren.length <= 1) break;
 
@@ -261,7 +457,7 @@ export class PaginationManager {
           }
 
           const lastChild = contentChildren[contentChildren.length - 1];
-          nextPage.insertBefore(lastChild, nextPage.firstChild);
+          this.insertEditableBeforeTail(nextPage, lastChild, true);
           movedDueToOverflow = true;
         }
 
@@ -269,9 +465,7 @@ export class PaginationManager {
         // ÖNEMLİ: Taşma nedeniyle eleman sonraya aktarıldıysa veya sayfada manuel sayfa sonu varsa geri çekme yapılmaz!
         const nextPage = pages[i + 1];
         if (!movedDueToOverflow && nextPage) {
-          const nextContentChildren = Array.from(nextPage.children).filter(
-            c => !c.classList.contains('rye-page-footer-badge')
-          ) as HTMLElement[];
+          const nextContentChildren = this.getEditableChildren(nextPage);
 
           if (nextContentChildren.length > 0) {
             const firstNext = nextContentChildren[0];
@@ -288,10 +482,10 @@ export class PaginationManager {
               } catch {}
 
               if (prevHeight + candidateHeight <= this.maxContentHeightPx - 50) {
-                page.appendChild(firstNext);
+                this.insertEditableBeforeTail(page, firstNext, false);
                 // Eğer ekledikten sonra taşma oluştuysa geri koy
                 if (this.isPageOverflowing(page)) {
-                  nextPage.insertBefore(firstNext, nextPage.firstChild);
+                  this.insertEditableBeforeTail(nextPage, firstNext, true);
                 }
               }
             }
@@ -300,9 +494,7 @@ export class PaginationManager {
 
         // 4. Boş Sayfaları Temizleme (İlk sayfa asla silinmez)
         if (i > 0) {
-          const contentChildren = Array.from(page.children).filter(
-            c => !c.classList.contains('rye-page-footer-badge')
-          );
+          const contentChildren = this.getEditableChildren(page);
           const isUserOnThisPage = sel && sel.anchorNode && page.contains(sel.anchorNode);
           if (contentChildren.length === 0 && !isUserOnThisPage) {
             page.remove();
@@ -312,13 +504,87 @@ export class PaginationManager {
         }
       }
 
-      // 5. Sayfa Numarası Rozetlerini ve Niteliklerini Güncelle
+      // 5. Kilitli Şablon Alt Bloğu (İmza / Ekler / Dağıtım / Olur) Bölüm Bazlı Akış & Taşma Kontrolü
+      pages = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
+      this.bottomOverflowedToNewPage = false;
+
+      if (isTplActive && this.templateSpec && this.templateSpec.bottomHtml.trim() && pages.length > 0) {
+        const bottomSections = this.splitBottomSections(this.templateSpec.bottomHtml);
+        let targetPage = pages[pages.length - 1];
+
+        for (const section of bottomSections) {
+          const sectionBlock = this.createLockedEl(
+            'rye-tpl-bottom-block',
+            section.label,
+            section.html
+          );
+          const tailFooter =
+            targetPage.querySelector(':scope > .rye-tpl-page-footer') ||
+            targetPage.querySelector(':scope > .rye-page-footer-badge');
+          if (tailFooter) {
+            targetPage.insertBefore(sectionBlock, tailFooter);
+          } else {
+            targetPage.appendChild(sectionBlock);
+          }
+
+          const flowChildrenCount = Array.from(targetPage.children).filter(
+            c => this.isFlowMeasuredNode(c)
+          ).length;
+
+          if (flowChildrenCount > 1 && this.isPageOverflowing(targetPage)) {
+            const overflowPage = this.createNewPage(pages.length + 1);
+            this.editable.appendChild(overflowPage);
+            overflowPage.appendChild(sectionBlock);
+            pages.push(overflowPage);
+            targetPage = overflowPage;
+            this.bottomOverflowedToNewPage = true;
+          }
+        }
+      }
+
+      // 6. Sayfa Üstbilgisi, Altbilgisi ve Sayfa Numarası Rozetlerini Güncelle
       pages = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
       const totalPages = pages.length;
 
       pages.forEach((p, idx) => {
         const pageNum = idx + 1;
         p.setAttribute('data-page', String(pageNum));
+
+        if (isTplActive && this.templateSpec) {
+          const opts = this.templateSpec.options;
+
+          // Üstbilgi (Gizlilik)
+          const showHeader = Boolean(this.templateSpec.headerHtml.trim()) && (pageNum > 1 || opts.displayHeaderOnFirstPage);
+          let hdrEl = p.querySelector<HTMLElement>(':scope > .rye-tpl-page-header');
+          if (showHeader) {
+            if (!hdrEl) {
+              hdrEl = this.createLockedEl('rye-tpl-page-header', 'Üstbilgi (Kilitli)', this.templateSpec.headerHtml);
+              p.insertBefore(hdrEl, p.firstChild);
+            } else if (hdrEl.innerHTML !== this.templateSpec.headerHtml) {
+              hdrEl.innerHTML = this.templateSpec.headerHtml;
+            }
+          } else if (hdrEl) {
+            hdrEl.remove();
+          }
+
+          // Sabit Altbilgi (e-İmza + Adres + Bilgi İçin + Sayfa X/Y)
+          const showFooter = Boolean(this.templateSpec.footerHtml.trim()) && (!opts.footerOnlyOnLastPage || pageNum === totalPages);
+          let ftrEl = p.querySelector<HTMLElement>(':scope > .rye-tpl-page-footer');
+          if (showFooter) {
+            const pageNumHtml = (opts.pageNumberTemplate || '')
+              .replace(/\{Page\}/g, String(pageNum))
+              .replace(/\{PageCount\}/g, String(totalPages));
+            const fullFooterHtml = `${this.templateSpec.footerHtml}${pageNumHtml}`;
+            if (!ftrEl) {
+              ftrEl = this.createLockedEl('rye-tpl-page-footer', 'Altbilgi (Kilitli)', fullFooterHtml);
+              p.appendChild(ftrEl);
+            } else if (ftrEl.innerHTML !== fullFooterHtml) {
+              ftrEl.innerHTML = fullFooterHtml;
+            }
+          } else if (ftrEl) {
+            ftrEl.remove();
+          }
+        }
 
         let badge = p.querySelector<HTMLElement>('.rye-page-footer-badge');
         if (!badge) {
@@ -327,8 +593,14 @@ export class PaginationManager {
           badge.setAttribute('contenteditable', 'false');
           p.appendChild(badge);
         }
-        // Yönetmelik 27. Madde: Çok sayfalı belgelerde sayfanın ortasında '1/11' şeklinde belirtilir
-        badge.textContent = totalPages > 1 ? `${pageNum}/${totalPages}` : '';
+        if (isTplActive && this.templateSpec && this.templateSpec.footerHtml.trim()) {
+          badge.textContent = '';
+          badge.style.display = 'none';
+        } else {
+          badge.style.display = '';
+          // Yönetmelik 27. Madde: Çok sayfalı belgelerde sayfanın ortasında '1/11' şeklinde belirtilir
+          badge.textContent = totalPages > 1 ? `${pageNum}/${totalPages}` : '';
+        }
       });
 
       // Seçimi veya imleci tekrar odakla (Seçim kaybını önler)
@@ -396,10 +668,8 @@ export class PaginationManager {
 
     if (!topBlock || topBlock.parentElement !== currentPage) return;
 
-    // İkinci veya sonraki sayfanın ilk elemanının en başındaysa
-    const firstContentBlock = Array.from(currentPage.children).find(
-      c => !c.classList.contains('rye-page-footer-badge')
-    );
+    // İkinci veya sonraki sayfanın ilk düzenlenebilir elemanının en başındaysa
+    const firstContentBlock = this.getEditableChildren(currentPage)[0];
 
     if (topBlock === firstContentBlock && sel.anchorOffset === 0) {
       const prevPage = currentPage.previousElementSibling as HTMLElement;
@@ -409,10 +679,8 @@ export class PaginationManager {
         // Manuel sayfa sonu işaretini kaldır (sayfaların sorunsuz birleşmesini sağlar)
         prevPage.removeAttribute('data-manual-break');
 
-        // Önceki sayfanın son elemanını bul ve imleci oraya taşı
-        const prevContentChildren = Array.from(prevPage.children).filter(
-          c => !c.classList.contains('rye-page-footer-badge')
-        );
+        // Önceki sayfanın son düzenlenebilir elemanını bul ve imleci oraya taşı
+        const prevContentChildren = this.getEditableChildren(prevPage);
         const lastBlockPrev = prevContentChildren[prevContentChildren.length - 1] as HTMLElement;
 
         if (lastBlockPrev) {
@@ -420,7 +688,7 @@ export class PaginationManager {
           if (topBlock.textContent?.trim() === '') {
             topBlock.remove();
           } else {
-            prevPage.appendChild(topBlock);
+            this.insertEditableBeforeTail(prevPage, topBlock, false);
           }
 
           // İmleci önceki bloğun sonuna koy
@@ -453,7 +721,9 @@ export class PaginationManager {
     }
 
     const totalPages = this.getPageCount();
-    this.onChange(currentNum, totalPages);
+    this.onChange(currentNum, totalPages, {
+      bottomOverflowed: this.bottomOverflowedToNewPage
+    });
   }
 
   getPageCount(): number {
@@ -461,7 +731,7 @@ export class PaginationManager {
   }
 
   /**
-   * Tüm sayfalardaki saf HTML içeriğini alır (sayfa numarası rozetlerini temizler ve sayfa sonlarını ekler)
+   * Tüm sayfalardaki saf kullanıcı HTML içeriğini alır (kilitli şablonları, sayfa rozetlerini temizler)
    */
   getData(): string {
     const pages = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
@@ -470,15 +740,19 @@ export class PaginationManager {
     }
 
     const parts: string[] = [];
-    pages.forEach((page, idx) => {
+    pages.forEach((page) => {
       const clone = page.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('[data-rye-locked="true"]').forEach(b => b.remove());
       clone.querySelectorAll('.rye-page-footer-badge').forEach(b => b.remove());
       clone.querySelectorAll('.rye-page-break').forEach(b => b.remove());
 
-      if (idx > 0) {
-        parts.push('<div class="rye-page-break" contenteditable="false"></div>');
+      const bodyHtml = clone.innerHTML.trim();
+      if (parts.length > 0 && bodyHtml) {
+        parts.push('<div class="rye-page-break" contenteditable="false" style="page-break-after: always; break-after: page;"></div>');
       }
-      parts.push(clone.innerHTML.trim());
+      if (bodyHtml) {
+        parts.push(bodyHtml);
+      }
     });
 
     return parts.join('\n');
@@ -517,7 +791,15 @@ export class PaginationManager {
    */
   setData(html: string): void {
     this.editable.innerHTML = '';
-    const cleanHtml = (html && html.trim()) ? html : '<p><br></p>';
+    let cleanHtml = (html && html.trim()) ? html : '<p><br></p>';
+
+    // Yanlışlıkla gönderilmiş kilitli şablon blokları varsa temizle
+    if (cleanHtml.includes('data-rye-locked') && typeof document !== 'undefined') {
+      const sanitizer = document.createElement('div');
+      sanitizer.innerHTML = cleanHtml;
+      sanitizer.querySelectorAll('[data-rye-locked="true"]').forEach(el => el.remove());
+      cleanHtml = sanitizer.innerHTML.trim() || '<p><br></p>';
+    }
 
     // 1. Eğer HTML zaten hazır .rye-page sayfaları içeriyorsa doğrudan yükle
     if (cleanHtml.includes('class="rye-page"')) {

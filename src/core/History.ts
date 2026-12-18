@@ -10,16 +10,27 @@ export class HistoryManager {
   private isApplying: boolean = false;
   private debounceTimer: number | null = null;
   private onChangeCallback: (() => void) | null = null;
+  private getHtmlFn: () => string;
+  private setHtmlFn: (html: string) => void;
 
-  constructor(rootElement: HTMLElement, onChange?: () => void) {
+  constructor(
+    rootElement: HTMLElement,
+    onChange?: () => void,
+    getHtml?: () => string,
+    setHtml?: (html: string) => void
+  ) {
     this.rootElement = rootElement;
     this.onChangeCallback = onChange || null;
+    this.getHtmlFn = getHtml || (() => this.rootElement.innerHTML);
+    this.setHtmlFn = setHtml || ((html: string) => {
+      this.rootElement.innerHTML = html;
+    });
     // Save initial state
     this.recordInitial();
   }
 
   private recordInitial(): void {
-    const html = this.rootElement.innerHTML;
+    const html = this.getHtmlFn();
     this.stack = [{ html }];
     this.index = 0;
   }
@@ -44,7 +55,7 @@ export class HistoryManager {
   }
 
   private doRecord(): void {
-    const currentHtml = this.rootElement.innerHTML;
+    const currentHtml = this.getHtmlFn();
     if (this.index >= 0 && this.stack[this.index]?.html === currentHtml) {
       return; // No change
     }
@@ -89,7 +100,7 @@ export class HistoryManager {
   private applyState(state: HistoryState): void {
     if (!state) return;
     this.isApplying = true;
-    this.rootElement.innerHTML = state.html;
+    this.setHtmlFn(state.html);
     this.isApplying = false;
 
     if (this.onChangeCallback) {

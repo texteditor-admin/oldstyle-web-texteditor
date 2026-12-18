@@ -8,8 +8,13 @@ import { StatusBar } from '../ui/StatusBar';
 import { FindReplaceBox } from '../ui/FindReplaceModal';
 import { ModalLauncher, ModalOptions } from '../modal/ModalLauncher';
 import { CollaborationManager, CollaborationConfig } from './Collaboration';
-import { PaginationManager } from './Pagination';
+import { PaginationManager, PaginationChangeMeta } from './Pagination';
 import { PrintManager } from '../utils/PrintManager';
+import {
+  LockedTemplateSpec,
+  OlguTemplateData,
+  buildLockedTemplateFromPreset
+} from './TemplateFrame';
 
 export interface EditorConfig {
   initialData?: string;
@@ -25,6 +30,7 @@ export interface EditorConfig {
   hideFormatBar?: boolean;
   hideStatusBar?: boolean;
   collaboration?: CollaborationConfig;
+  lockedTemplate?: LockedTemplateSpec | null;
 }
 
 export class ResmiYaziEditor extends Emitter {
@@ -54,6 +60,8 @@ export class ResmiYaziEditor extends Emitter {
   private findBox: FindReplaceBox;
   private collaboration: CollaborationManager | null = null;
   private pagination!: PaginationManager;
+  private resizeObserver: ResizeObserver | null = null;
+  private lastObservedWidth: number = 0;
 
   private config: EditorConfig;
 
@@ -112,8 +120,14 @@ export class ResmiYaziEditor extends Emitter {
     this.mainArea.appendChild(this.scrollArea);
 
     // Otomatik Çok Sayfalı (Multi-Page A4) Sayfalama Yöneticisi
-    this.pagination = new PaginationManager(this.editable, (current, total) => {
+    this.pagination = new PaginationManager(this.editable, (current, total, meta?: PaginationChangeMeta) => {
       this.statusBar?.setPageInfo(current, total);
+      const activeTpl = this.pagination.getLockedTemplate();
+      this.statusBar?.setTemplateStatus(
+        activeTpl && activeTpl.enabled ? activeTpl.name : null,
+        total,
+        Boolean(meta?.bottomOverflowed)
+      );
       if (this.isThumbnailsOpen) {
         this.updateThumbnails();
       }
@@ -125,12 +139,19 @@ export class ResmiYaziEditor extends Emitter {
 
     // Core Managers
     this.selection = new SelectionManager(this.editable);
-    this.history = new HistoryManager(this.editable, () => {
-      this.onContentChange();
-      if (this.isThumbnailsOpen) {
-        this.updateThumbnails();
+    this.history = new HistoryManager(
+      this.editable,
+      () => {
+        this.onContentChange();
+        if (this.isThumbnailsOpen) {
+          this.updateThumbnails();
+        }
+      },
+      () => this.getData(),
+      (html: string) => {
+        this.pagination.setData(html);
       }
-    });
+    );
     this.commands = new CommandRegistry({
       editable: this.editable,
       selection: this.selection,
@@ -163,7 +184,16 @@ export class ResmiYaziEditor extends Emitter {
         onThumbnailsToggle: () => this.toggleThumbnails(),
         onHeaderClick: () => this.focusHeader(),
         onFooterClick: () => this.focusFooter(),
-        onZoomChange: (zoom: string) => this.setZoom(zoom)
+        onZoomChange: (zoom: string) => this.setZoom(zoom),
+        onTemplateToggle: () => this.toggleLockedTemplate(),
+        onTemplatePresetSelect: (presetKey: string) => {
+          if (typeof (this as any)._olguBridgeRefresh === 'function') {
+            this.toggleLockedTemplate(true);
+            (this as any)._olguBridgeRefresh(presetKey);
+          } else {
+            this.setTemplatePreset(presetKey);
+          }
+        }
       }
     );
     this.container.appendChild(this.toolbar.getElement());
@@ -183,11 +213,16 @@ export class ResmiYaziEditor extends Emitter {
     }
 
     // Initialize Content
-    const initialHtml = config.initialData !== undefined
-      ? config.initialData
+    const hasExplicitInitialData = config.initialData !== undefined;
+    const initialHtml = hasExplicitInitialData
+      ? config.initialData!
       : (target instanceof HTMLTextAreaElement ? target.value : target.innerHTML);
 
-    this.setData(initialHtml || '<p>Resmi yazı metnini buraya giriniz...</p>');
+    this.setData(hasExplicitInitialData ? initialHtml : (initialHtml || '<p>Resmi yazı metnini buraya giriniz...</p>'));
+
+    if (config.lockedTemplate) {
+      this.setLockedTemplate(config.lockedTemplate);
+    }
 
     // Replace or attach to target
     this.mount(target);
@@ -301,6 +336,21 @@ export class ResmiYaziEditor extends Emitter {
     this.sourceTextarea.addEventListener('input', () => {
       this.setData(this.sourceTextarea.value);
     });
+
+    // Gizli sekme/kapsayıcı görünür olduğunda (ör. EBYS Ek İçerik sekmesi) düzeni yenile
+    if (typeof ResizeObserver !== 'undefined') {
+      this.lastObservedWidth = this.container.getBoundingClientRect().width;
+      this.resizeObserver = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const width = entry.contentRect.width;
+          if (width > 0 && this.lastObservedWidth === 0) {
+            this.refreshLayout();
+          }
+          this.lastObservedWidth = width;
+        }
+      });
+      this.resizeObserver.observe(this.container);
+    }
   }
 
   /**
@@ -309,6 +359,56 @@ export class ResmiYaziEditor extends Emitter {
    */
   public handleKeyDown(e: KeyboardEvent): boolean {
     if (e.defaultPrevented) return false;
+
+    // 0. Kilitli Şablon Modu Sınır Koruması (Backspace / Delete / Ctrl+A)
+    if (this.isLockedTemplateActive()) {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) {
+        const anchorEl = sel.anchorNode?.nodeType === Node.ELEMENT_NODE
+          ? (sel.anchorNode as HTMLElement)
+          : sel.anchorNode?.parentElement;
+        if (anchorEl && anchorEl.closest('[data-rye-locked="true"]')) {
+          e.preventDefault();
+          return true;
+        }
+      }
+
+      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (sel && sel.rangeCount > 0 && sel.isCollapsed) {
+          const editableNodes = this.getAllEditableNodes();
+          if (editableNodes.length > 0) {
+            const range = sel.getRangeAt(0);
+            if (e.key === 'Backspace') {
+              const firstEditable = editableNodes[0];
+              if (firstEditable.contains(range.startContainer) && this.isCaretAtEdge(firstEditable, range, 'start')) {
+                e.preventDefault();
+                return true;
+              }
+            } else if (e.key === 'Delete') {
+              const lastEditable = editableNodes[editableNodes.length - 1];
+              if (lastEditable.contains(range.endContainer) && this.isCaretAtEdge(lastEditable, range, 'end')) {
+                e.preventDefault();
+                return true;
+              }
+            }
+          }
+        }
+      }
+
+      if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyA' || (e.key || '').toLowerCase() === 'a')) {
+        const editableNodes = this.getAllEditableNodes();
+        if (editableNodes.length > 0 && sel) {
+          e.preventDefault();
+          e.stopPropagation();
+          const r = document.createRange();
+          r.setStartBefore(editableNodes[0]);
+          r.setEndAfter(editableNodes[editableNodes.length - 1]);
+          sel.removeAllRanges();
+          sel.addRange(r);
+          return true;
+        }
+      }
+    }
 
     // 1. Space tuşu: Satır başlarında, <br> sonrasında veya ardışık boşluklarda
     // tarayıcının boşluğu yutmasını (collapsing) engellemek için &nbsp; (\u00A0) ekle
@@ -551,13 +651,46 @@ export class ResmiYaziEditor extends Emitter {
     }, duration);
   }
 
+  private getAllEditableNodes(): HTMLElement[] {
+    const nodes: HTMLElement[] = [];
+    this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page').forEach((page) => {
+      Array.from(page.children).forEach((child) => {
+        if (!this.pagination.isLockedNode(child)) {
+          nodes.push(child as HTMLElement);
+        }
+      });
+    });
+    return nodes;
+  }
+
+  private isCaretAtEdge(root: HTMLElement, range: Range, edge: 'start' | 'end'): boolean {
+    try {
+      const testRange = document.createRange();
+      testRange.selectNodeContents(root);
+      if (edge === 'start') {
+        testRange.setEnd(range.startContainer, range.startOffset);
+      } else {
+        testRange.setStart(range.endContainer, range.endOffset);
+      }
+      return testRange.toString().replace(/[\u200B\uFEFF]/g, '') === '';
+    } catch {
+      return false;
+    }
+  }
+
   private onContentChange(): void {
     if (this.pagination) {
       this.pagination.repaginate();
     }
 
-    const text = this.editable.innerText || this.editable.textContent || '';
-    if (text.trim() === '') {
+    const editableText = this.getAllEditableNodes()
+      .map(n => n.innerText || n.textContent || '')
+      .join('')
+      .trim();
+    const fallbackText = (this.editable.innerText || this.editable.textContent || '').trim();
+    const isEmpty = this.editable.querySelector('.rye-page') ? editableText === '' : fallbackText === '';
+
+    if (isEmpty) {
       this.editable.classList.add('is-empty');
     } else {
       this.editable.classList.remove('is-empty');
@@ -620,6 +753,97 @@ export class ResmiYaziEditor extends Emitter {
     return this.pagination;
   }
 
+  /**
+   * Kapsayıcı görünür hale geldiğinde veya yeniden boyutlandırıldığında sayfalama ve araç çubuğunu yeniler.
+   */
+  public refreshLayout(): void {
+    if (this.state === 'destroyed') return;
+    this.pagination?.repaginate();
+    this.toolbar?.updateState();
+    this.statusBar?.update();
+  }
+
+  public isLockedTemplateActive(): boolean {
+    const tpl = this.pagination?.getLockedTemplate();
+    return Boolean(tpl && tpl.enabled);
+  }
+
+  public setLockedTemplate(spec: LockedTemplateSpec | null): void {
+    this.pagination.setLockedTemplate(spec);
+    const active = Boolean(spec && spec.enabled);
+    this.toolbar?.setTemplateModeState(active, spec?.name);
+    this.statusBar?.setTemplateStatus(
+      active && spec ? spec.name : null,
+      this.pagination.getPageCount(),
+      this.pagination.isBottomOverflowed()
+    );
+    this.statusBar?.update();
+  }
+
+  public toggleLockedTemplate(forceEnabled?: boolean): boolean {
+    const current = this.pagination.getLockedTemplate();
+    if (current) {
+      const nextEnabled = forceEnabled !== undefined ? forceEnabled : !current.enabled;
+      this.setLockedTemplate({ ...current, enabled: nextEnabled });
+      if (nextEnabled && typeof (this as any)._olguBridgeRefresh === 'function') {
+        (this as any)._olguBridgeRefresh();
+      }
+      return nextEnabled;
+    }
+
+    if (forceEnabled === false) return false;
+
+    if (typeof (this as any)._olguBridgeRefresh === 'function') {
+      (this as any)._olguBridgeRefresh('GIDEN');
+      return true;
+    }
+
+    const defaultSpec = buildLockedTemplateFromPreset('GIDEN', {
+      Kurum: { KurumAdi: 'KEMALPAŞA BELEDİYESİ' },
+      Belge: {
+        YaziBasligi: 'Bilgi İşlem Müdürlüğü',
+        Sayi: 'Taslak',
+        KonuMetni: 'Resmi Yazı Önizleme',
+        Muhatap: 'BAŞKANLIK MAKAMINA',
+        ElektronikImzaliMi: true,
+        EletronikImzaliMi: true
+      },
+      Birim: {
+        Adres1: 'Mehmet Akif Ersoy Mahallesi İnönü Caddesi No:111',
+        Adres2: 'Kemalpaşa/İzmir',
+        TelefonNo1: '444 8877',
+        FaksNo: '0232 8781031',
+        EPosta: 'bilgiislem@izmir-kemalpasa.bel.tr',
+        InternetAdresi: 'www.izmir-kemalpasa.bel.tr'
+      }
+    });
+    this.setLockedTemplate(defaultSpec);
+    return true;
+  }
+
+  public setTemplatePreset(presetKey: string, data?: OlguTemplateData): void {
+    const spec = buildLockedTemplateFromPreset(presetKey, data || {
+      Kurum: { KurumAdi: 'KEMALPAŞA BELEDİYESİ' },
+      Belge: {
+        YaziBasligi: 'Bilgi İşlem Müdürlüğü',
+        Sayi: 'Taslak',
+        KonuMetni: 'Resmi Yazı Önizleme',
+        Muhatap: presetKey === 'MUDURLUK_OLUR' ? 'MÜDÜRLÜK MAKAMINA' : 'BAŞKANLIK MAKAMINA',
+        ElektronikImzaliMi: true,
+        EletronikImzaliMi: true
+      },
+      Birim: {
+        Adres1: 'Mehmet Akif Ersoy Mahallesi İnönü Caddesi No:111',
+        Adres2: 'Kemalpaşa/İzmir',
+        TelefonNo1: '444 8877',
+        FaksNo: '0232 8781031',
+        EPosta: 'bilgiislem@izmir-kemalpasa.bel.tr',
+        InternetAdresi: 'www.izmir-kemalpasa.bel.tr'
+      }
+    });
+    this.setLockedTemplate(spec);
+  }
+
   execute(command: string, value?: any): void {
     this.commands.execute(command, value);
     this.toolbar.updateState();
@@ -677,6 +901,8 @@ export class ResmiYaziEditor extends Emitter {
   }
 
   destroy(): void {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.collaboration?.disconnect();
     this.removeAllListeners();
     if (this.targetElement instanceof HTMLTextAreaElement) {

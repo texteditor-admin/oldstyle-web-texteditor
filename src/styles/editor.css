@@ -518,7 +518,7 @@
   flex: 1;
   overflow-y: auto;
   overflow-x: auto;
-  padding: 30px 16px;
+  padding: 20px 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -530,6 +530,7 @@
   flex-direction: column;
   align-items: center;
   width: 100%;
+  min-width: fit-content;
   outline: none;
   background: transparent;
 }
@@ -1646,13 +1647,19 @@
 /* ==========================================================================
    EBYS / METRONIC / BOOTSTRAP / KENDO UI MODAL UYUMLULUĞU
    ========================================================================== */
+.portlet-body .rye-container,
+.bootstrap-dialog .rye-container {
+  width: 100%;
+  max-width: 100%;
+}
+
 .modal-body .rye-container,
 .modal-dialog .rye-container,
 .k-window-content .rye-container,
 .bootbox-body .rye-container {
-  height: calc(100vh - 220px);
-  min-height: 520px;
-  max-height: 85vh;
+  height: 520px;
+  min-height: 420px;
+  max-height: 80vh;
   border-radius: 4px;
 }
 
@@ -1665,6 +1672,7 @@
 
 /* Modal içi tam ekran / tam genişlik desteği */
 .modal-full .rye-container,
+.modal-wide .rye-container,
 .modal-lg .rye-container {
   width: 100%;
 }
@@ -1692,6 +1700,139 @@
 .rye-toast-notification.is-visible {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* ==========================================================================
+   KİLİTLİ CANLI ŞABLON ÖNİZLEME MODU (OLGU EBYS A4 BİREBİR GÖRÜNÜM)
+   ========================================================================== */
+.rye-editable.rye-template-active .rye-page {
+  padding-top: var(--rye-tpl-pad-top, 16mm);
+  padding-right: var(--rye-tpl-pad-right, 16.5mm);
+  padding-bottom: var(--rye-tpl-pad-bottom, 50mm);
+  padding-left: var(--rye-tpl-pad-left, 16mm);
+  text-align: var(--rye-tpl-p-align, justify);
+  line-height: var(--rye-tpl-line-height, 1.42) !important;
+  font-size: 12pt;
+}
+
+.rye-editable.rye-template-active .rye-page > p,
+.rye-editable.rye-template-active .rye-page > div:not([data-rye-locked="true"]),
+.rye-editable.rye-template-active .rye-page > p *,
+.rye-editable.rye-template-active .rye-page > div:not([data-rye-locked="true"]) * {
+  line-height: var(--rye-tpl-line-height, 1.42) !important;
+}
+
+.rye-editable.rye-template-active .rye-page > p,
+.rye-editable.rye-template-active .rye-page > div:not([data-rye-locked="true"]) {
+  text-indent: var(--rye-tpl-p-indent, 0);
+  margin-bottom: var(--rye-tpl-para-spacing, 11px);
+}
+
+.rye-tpl-page-header {
+  position: absolute;
+  top: var(--rye-tpl-header-top, 9mm);
+  left: var(--rye-tpl-pad-left, 16mm);
+  right: var(--rye-tpl-pad-right, 16.5mm);
+  height: var(--rye-tpl-header-height, 7mm);
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+  white-space: normal;
+}
+
+.rye-tpl-page-footer {
+  position: absolute;
+  bottom: 4mm;
+  left: var(--rye-tpl-pad-left, 16mm);
+  right: var(--rye-tpl-pad-right, 16.5mm);
+  height: var(--rye-tpl-footer-height, 32mm);
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+  line-height: 1.22;
+  white-space: normal;
+}
+
+.rye-tpl-top-block,
+.rye-tpl-bottom-block {
+  position: relative;
+  user-select: none;
+  line-height: 1.36;
+  white-space: normal;
+  border-radius: 3px;
+  transition: outline-color 0.15s ease, background-color 0.15s ease;
+}
+
+.rye-tpl-top-block:hover,
+.rye-tpl-bottom-block:hover {
+  outline: 1px dashed rgba(37, 99, 235, 0.45);
+  background: rgba(239, 246, 255, 0.35);
+}
+
+.rye-tpl-top-block:hover::after,
+.rye-tpl-bottom-block:hover::after {
+  content: "🔒 " attr(data-rye-label);
+  position: absolute;
+  top: -16px;
+  right: 2px;
+  font-size: 10px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: rgba(30, 64, 175, 0.88);
+  color: #ffffff;
+  padding: 1px 6px;
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.rye-tpl-top-block {
+  margin-bottom: 14px;
+}
+
+.rye-tpl-bottom-block {
+  margin-top: 8px;
+}
+
+.rye-status-template-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rye-status-template-badge.is-ok {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+
+.rye-status-template-badge.is-overflow {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.rye-template-trigger.is-active {
+  background: #dbeafe !important;
+  border-color: #3b82f6 !important;
+  color: #1e3a8a !important;
+  font-weight: 600;
+}
+
+@media print {
+  .rye-tpl-top-block:hover,
+  .rye-tpl-bottom-block:hover {
+    outline: none !important;
+    background: transparent !important;
+  }
+
+  .rye-tpl-top-block:hover::after,
+  .rye-tpl-bottom-block:hover::after {
+    display: none !important;
+  }
 }
 
 

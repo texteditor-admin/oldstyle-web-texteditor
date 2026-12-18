@@ -122,6 +122,34 @@ require(['jquery', 'ckeditor'], function($) {
 
 ---
 
+### Yöntem 2B: Olgu EBYS Sıfır-Kod Drop-in & Chrome Local Overrides ile Canlı Ön İzleme
+
+Olgu EBYS (`plugins/ckeditor-4.22.1/ckeditor.js` ve `plugins/ckeditor-4.22.1/adapters/jquery.js`) kullanan ortamlarda `require.config` veya `index.html` dosyalarını düzenlemeden doğrudan `dist/olgu-ebys/` paketini kullanabilirsiniz:
+
+1. **Üretim / Test Sunucusuna Kurulum:**
+   - `dist/olgu-ebys/ckeditor.js` → `/ui/plugins/ckeditor-4.22.1/ckeditor.js`
+   - `dist/olgu-ebys/adapters/jquery.js` → `/ui/plugins/ckeditor-4.22.1/adapters/jquery.js`
+   - CSS stilleri `ckeditor.js` çalıştığı anda `<head>` içerisine `#oldstyle-web-texteditor-css` olarak otomatik enjekte edilir.
+2. **Siteye Basmadan Chrome Local Overrides ile Ön İzleme:**
+   - Chrome DevTools (`F12`) → **Sources** → **Overrides** aktif edilir.
+   - **Network** sekmesinde `plugins/ckeditor-4.22.1/ckeditor.js` ve `plugins/ckeditor-4.22.1/adapters/jquery.js` dosyalarına **Override content** uygulanır.
+   - Yerel override dosyalarının içeriği `dist/olgu-ebys/` altındaki dosyalarla değiştirilip `Ctrl + Shift + R` ile sayfa yenilenir.
+3. **Dahili Olgu EBYS Uyumluluk Matrisi & Kalibrasyon:**
+   - **Editör Eşleme Matrisi:**
+     - `editor1` (`belge-duzenle` ana içerik) ve `editor1ebyspdf` (`DÜZENLE...` / imza öncesi `pdf-editor`): Kilitli canlı A4 şablon önizleme aktif; form ve onay tabloları değiştikçe canlı senkronize olur.
+     - `editor2` / `editor2ebyspdf` (`Ek İçerik`): Başlangıçta gizli (`display: none`) sekme açıldığında `ResizeObserver` ile düzen yenilenir; kullanıcı isterse **🏛️ Canlı Şablon** menüsünden açabilir.
+     - `html_template_*` (`Şablonlar` yönetim ekranı): Kilitli şablon önizleme devre dışı bırakılır, saf HTML şablon editörü olarak çalışır.
+   - **Bölüm Bazlı Alt Blok Akışı (`splitBottomSections`) & Modal Arası Önbellek (`__OLDSTYLE_LAST_OLGU_DOC__`):** İmza, Ekler, Dağıtım ve OLUR blokları bağımsız olarak akar; `belge-duzenle` kapandıktan sonra açılan imza öncesi `pdf-editor` ekranında da son bilinen belge üstbilgi/imza bilgileri korunur.
+   - **PDF Kalibrasyon Parametreleri (`src/core/TemplateFrame.ts` → `DEFAULT_OLGU_OPTIONS`):** `marginTopMm: 9`, `headerHeightMm: 7`, `marginBottomMm: 18`, `footerHeightMm: 32`, `marginLeftMm: 16`, `marginRightMm: 16.5`, `bodyLineHeight: '1.42'`, `bodyParaSpacing: '11px'`.
+   - **Boş `EkIcerik` ve `validateInput()` uyumu:** Boş editör içeriğinde `getData()` temiz `""` döndürür; `initialData: ""` verildiğinde varsayılan yer tutucu metin basılmaz.
+   - **`CKEDITOR.config.height` desteği:** `icerik-duzenle-editor` gibi global `CKEDITOR.config.height = 500` kullanan modallarda yükseklik otomatik uygulanır.
+   - **Gizli Sekme (`#editor2`) Düzen Yenileme:** `ResizeObserver` ile `display: none` durumundan görünür hale geçildiğinde `refreshLayout()` çalışır.
+   - **Kendo MVVM `enabled` Bağlaması:** `MutationObserver` ile hedef `<textarea>` `disabled`/`readonly` değişimleri otomatik `setReadOnly()` durumuna yansır.
+   - **Bootstrap 3 Modal Odak Koruması:** `.rye-find-box`, `.rye-modal-overlay`, `.rye-special-chars-overlay` ve `.rye-container` odakları modal tarafından çalınmaz (`focusin.oldstyleRyeFix`).
+   - **Backend PDF Sayfa Sonu:** Çok sayfalı çıktılarda `<div class="rye-page-break" contenteditable="false" style="page-break-after: always; break-after: page;"></div>` üretilir.
+
+---
+
 ### Yöntem 3: Modern NPM / ES Module Kurulumu
 
 ```bash

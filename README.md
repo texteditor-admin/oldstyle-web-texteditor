@@ -133,6 +133,41 @@ OldStyleWebTextEditor.createModal({
 
 ---
 
+## 🏛️ Olgu EBYS (Tek Dosya Drop-in) Kurulum ve Canlı Ön İzleme
+
+Olgu EBYS (`/ui/plugins/ckeditor-4.22.1/`) yapısında `index.html` veya `require.config` dosyasına tek satır dokunmadan doğrudan CKEditor 4 dosyalarının yerine geçebilir.
+
+### A. Siteye Basmadan Önce Chrome Local Overrides ile Canlı Ön İzleme
+
+1. Chrome'da EBYS ekranını açın, `F12` → **Sources** → **Overrides** sekmesinden yerel bir klasör seçip **Enable Local Overrides** seçeneğini açın.
+2. **Network** sekmesinde aşağıdaki iki dosyayı bulup sağ tıklayın → **Override content**:
+   - `plugins/ckeditor-4.22.1/ckeditor.js`
+   - `plugins/ckeditor-4.22.1/adapters/jquery.js`
+3. Oluşan override dosyalarının içeriğini projedeki şu hazır dosyalarla değiştirin:
+   - `dist/olgu-ebys/ckeditor.js` *(CSS stillerini otomatik `<head>` içine enjekte eder + RequireJS çakışmasız IIFE motor + `ckeditor-core` tanımı)*
+   - `dist/olgu-ebys/adapters/jquery.js` *(RequireJS `ckeditor` modülü + jQuery adaptörü)*
+4. Sayfayı `Ctrl + Shift + R` ile yenileyip **İçerik**, **Ek İçerik**, **DÜZENLE...**, **Şablon Seç**, **Toolbar Aç/Kapa** ve **PDF Önizleme** akışlarını canlı olarak test edin.
+
+### B. Sunucuya Kalıcı Kurulum (Sıfır Kod Değişikliği)
+
+1. Sunucudaki `/ui/plugins/ckeditor-4.22.1/` klasörünün yedeğini alın (`ckeditor.js` ve `adapters/jquery.js`).
+2. `dist/olgu-ebys/ckeditor.js` dosyasını `/ui/plugins/ckeditor-4.22.1/ckeditor.js` üzerine, `dist/olgu-ebys/adapters/jquery.js` dosyasını ise `/ui/plugins/ckeditor-4.22.1/adapters/jquery.js` üzerine kopyalayın.
+3. Ekstra `<link rel="stylesheet">` eklemenize gerek yoktur; CSS paketi `ckeditor.js` içerisinden otomatik yüklenir.
+
+### C. Kilitli Canlı Şablon Önizleme, PDF Kalibrasyonu & Yeniden Derleme
+
+- **Otomatik Şablon Algılama:** Belge türü ve form alanlarına göre `Olur Yazısı`, `Giden Yazı`, `Müdürlük Olur Yazısı` veya `İlgili Makama` şablonlarından uygun olanı otomatik seçer (araç çubuğundaki **🏛️ Canlı Şablon** menüsünden de değiştirilebilir veya kapatılabilir).
+- **Bölüm Bazlı Akış (`splitBottomSections`):** İmza, Ek İçerik, Ekler, Dağıtım ve `OLUR`/`GİDEN` blokları birbirinden bağımsız akar; yalnızca sığmayan alt bölüm 2. sayfaya geçer ve durum çubuğunda taşma uyarısı gösterilir.
+- **Saf Gövde Garantisi:** `CKEDITOR.instances[id].getData()` sunucuya yalnızca düzenlenebilir gövde HTML'ini döndürür; kilitli şablon etiketleri (`data-rye-locked="true"`) asla backend'e veya PDF servisine sızmaz.
+- **Şablon Yönetim Ekranı Koruması:** `html_template_*` editörlerinde kilitli önizleme otomatik olarak devre dışı bırakılır.
+- **Kalibrasyon Parametrelerini Özelleştirme:** Sayfa kenar boşlukları (`marginTopMm`, `marginBottomMm`, `marginLeftMm`, `marginRightMm`, `headerHeightMm`, `footerHeightMm`) ile satır/paragraf yüksekliği (`bodyLineHeight`, `bodyParaSpacing`) `src/core/TemplateFrame.ts` içerisindeki `DEFAULT_OLGU_OPTIONS` nesnesinden ayarlanır.
+- **Yeniden Derleme:** Node/Vite ortamında `npm run build`, yalnızca Python + yerel `esbuild` bulunan ortamlarda ise `python scripts/build-olgu-ebys.py` çalıştırılır.
+
+> [!NOTE]
+> **Olgu EBYS Uyumluluk Düzeltmeleri:** Boş içerikte (`EkIcerik`) gereksiz HTML/boşluk dönmemesi, `CKEDITOR.config.height` desteği (`editor1ebyspdf` / `DÜZENLE...`), gizli sekmeler görünür olduğunda `ResizeObserver` ile otomatik sayfalama yenileme, Kendo `disabled`/`enabled` bağlaması için `MutationObserver`, Bootstrap 3 modal `focusin` koruması (`focusin.oldstyleRyeFix`) ve backend PDF motoru için `page-break-after: always` desteği dahildir.
+
+---
+
 ## 🔌 CKEditor 4 Soketleme Adaptörü (Drop-in Shim)
 
 OldStyle Web Text Editor, bünyesinde yer alan `CKEditorShim` katmanı ile Kendo UI, Metronic ve Olgu EBYS gibi büyük kurumsal sistemlere tam uyum sağlar:
@@ -222,12 +257,15 @@ oldstyle-web-texteditor/
 │   ├── oldstyle-web-texteditor.umd.js      # Ana UMD paketi (Kendo UI & CKEditor Drop-in)
 │   ├── oldstyle-web-texteditor.es.js       # ES Module paketi
 │   ├── oldstyle-web-texteditor.css         # A4 Stilleri ve Yazdırma Kuralları
+│   ├── olgu-ebys/                          # Olgu EBYS sıfır-kod drop-in paketi
+│   │   ├── ckeditor.js                     # CSS gömülü tek dosya CKEditor 4 yerine geçen paket
+│   │   └── adapters/jquery.js              # RequireJS & jQuery adaptör stub'ı
 │   └── types/                              # TypeScript tip tanımları (.d.ts)
 ├── docs/
 │   └── KENDO_UI_MIGRATION_GUIDE.md         # Kendo UI & EBYS Entegrasyon Kılavuzu
 ├── src/
-│   ├── core/                               # Editor ve Sayfalama Motoru
-│   ├── adapters/                           # CKEditor 4 & jQuery Adaptörü (Shim)
+│   ├── core/                               # Editor, Sayfalama ve Kilitli Şablon (TemplateFrame) Motoru
+│   ├── adapters/                           # CKEditor 4, jQuery ve OlguTemplateBridge Adaptörü
 │   ├── plugins/                            # Word (.docx) Import/Export, Tablo, Resim
 │   ├── ui/                                 # Araç Çubuğu, Cetvel (Ruler), Bul/Değiştir
 │   └── utils/                              # PrintManager, DOM yardımcıları

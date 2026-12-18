@@ -27,5 +27,7 @@ ehthumbs.db
 # Vite cache
 .vite/
 
-# Local scripts
+# Local scripts & test previews
 push.bat
+demo-ebys-template.html
+dist/*.map

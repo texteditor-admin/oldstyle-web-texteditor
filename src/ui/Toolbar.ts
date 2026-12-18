@@ -14,6 +14,8 @@ export interface ToolbarCallbacks {
   onHeaderClick?: () => void;
   onFooterClick?: () => void;
   onZoomChange?: (zoom: string) => void;
+  onTemplateToggle?: () => void;
+  onTemplatePresetSelect?: (presetKey: string) => void;
 }
 
 export class Toolbar {
@@ -29,6 +31,8 @@ export class Toolbar {
   private fontFamilyLabelEl!: HTMLElement;
   private fontSizeLabelEl!: HTMLElement;
   private zoomLabelEl!: HTMLElement;
+  private templateBtnEl?: HTMLElement;
+  private templateLabelEl?: HTMLElement;
 
   constructor(
     commands: CommandRegistry,
@@ -548,6 +552,11 @@ export class Toolbar {
     row.appendChild(this.createParagraphSpacingDropdown());
     row.appendChild(this.createFirstLineIndentDropdown());
     row.appendChild(this.createLineSpacingDropdown());
+
+    row.appendChild(this.createSeparator());
+
+    // 3.6 Canlı Şablon Önizleme (Olgu EBYS Kilitli Şablon Modu)
+    row.appendChild(this.createTemplateDropdown());
 
     // Boşluk doldurucu
     const spacer = document.createElement('div');
@@ -1125,6 +1134,80 @@ export class Toolbar {
       });
       panel.appendChild(itemEl);
     });
+
+    trigger.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleDropdown(dropdown);
+    });
+
+    dropdown.appendChild(trigger);
+    dropdown.appendChild(panel);
+    return dropdown;
+  }
+
+  setTemplateModeState(active: boolean, templateName?: string): void {
+    if (!this.templateBtnEl || !this.templateLabelEl) return;
+    if (active) {
+      this.templateBtnEl.classList.add('is-active');
+      this.templateLabelEl.textContent = templateName ? `Şablon: ${templateName}` : 'Canlı Şablon';
+    } else {
+      this.templateBtnEl.classList.remove('is-active');
+      this.templateLabelEl.textContent = 'Canlı Şablon';
+    }
+  }
+
+  private createTemplateDropdown(): HTMLElement {
+    const dropdown = document.createElement('div');
+    dropdown.className = 'rye-dropdown rye-template-dropdown';
+
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'rye-btn-text rye-template-trigger';
+    trigger.title = 'Kilitli Canlı Şablon Önizleme Modu (Sayfa/İmza taşmasını anlık görün)';
+    trigger.innerHTML = `<span>🏛️</span> <span class="rye-tpl-btn-label">Canlı Şablon</span> <span class="rye-caret">▼</span>`;
+    trigger.addEventListener('mousedown', (e) => e.preventDefault());
+
+    this.templateBtnEl = trigger;
+    this.templateLabelEl = trigger.querySelector('.rye-tpl-btn-label') as HTMLElement;
+
+    const panel = document.createElement('div');
+    panel.className = 'rye-dropdown-panel';
+    panel.style.minWidth = '210px';
+
+    const presets = [
+      { key: 'OLUR', label: '📄 Olur Yazısı' },
+      { key: 'GIDEN', label: '📨 Giden Yazı' },
+      { key: 'MUDURLUK_OLUR', label: '🏢 Müdürlük Olur Yazısı' },
+      { key: 'ILGILI_MAKAMA', label: '📌 İlgili Makama' }
+    ];
+
+    presets.forEach((p) => {
+      const item = document.createElement('div');
+      item.className = 'rye-dropdown-item';
+      item.textContent = p.label;
+      item.addEventListener('mousedown', (e) => e.preventDefault());
+      item.addEventListener('click', () => {
+        this.callbacks?.onTemplatePresetSelect?.(p.key);
+        this.closeActiveDropdown();
+      });
+      panel.appendChild(item);
+    });
+
+    const sep = document.createElement('div');
+    sep.style.height = '1px';
+    sep.style.background = '#e2e8f0';
+    sep.style.margin = '4px 0';
+    panel.appendChild(sep);
+
+    const toggleItem = document.createElement('div');
+    toggleItem.className = 'rye-dropdown-item';
+    toggleItem.textContent = '🔒 Şablon Önizlemeyi Aç / Kapat';
+    toggleItem.addEventListener('mousedown', (e) => e.preventDefault());
+    toggleItem.addEventListener('click', () => {
+      this.callbacks?.onTemplateToggle?.();
+      this.closeActiveDropdown();
+    });
+    panel.appendChild(toggleItem);
 
     trigger.addEventListener('click', (e) => {
       e.stopPropagation();

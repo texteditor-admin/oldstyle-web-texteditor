@@ -1,4 +1,5 @@
 import { ResmiYaziEditor, EditorConfig } from '../core/Editor';
+import { attachOlguTemplateBridge, OlguBridgeHandle } from './OlguTemplateBridge';
 
 /**
  * ============================================================================
@@ -16,6 +17,18 @@ export interface CKEditorEventData {
   name?: string;
 }
 
+function isEmptyEditorHtml(html: string): boolean {
+  if (!html || !html.trim()) return true;
+  if (/<(img|table|hr|svg|iframe|video|audio|object|embed)\b/i.test(html)) {
+    return false;
+  }
+  const stripped = html
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;|&#160;/gi, '')
+    .replace(/[\u200B\uFEFF\s]/g, '');
+  return stripped.length === 0;
+}
+
 export class CKEditorInstanceShim {
   public id: string;
   public name: string;
@@ -31,6 +44,8 @@ export class CKEditorInstanceShim {
   private listeners: Map<string, Set<Function>> = new Map();
   private initialData: string = '';
   private isDirtyFlag: boolean = false;
+  private attrObserver: MutationObserver | null = null;
+  private templateBridge: OlguBridgeHandle | null = null;
 
   constructor(element: HTMLElement, name: string, userConfig: any = {}) {
     this.element = element;
@@ -51,32 +66,68 @@ export class CKEditorInstanceShim {
     }
     this.initialData = initialContent;
 
+    const globalCfg = CKEDITOR_SHIM.config || {};
+    const rawFontSize = userConfig.fontSize || globalCfg.fontSize_defaultLabel || '12pt';
+    const normalizedFontSize = /^\d+(\.\d+)?$/.test(String(rawFontSize).trim())
+      ? `${String(rawFontSize).trim()}pt`
+      : String(rawFontSize);
+    const initialReadOnly = Boolean(
+      userConfig.readOnly ||
+      (element instanceof HTMLTextAreaElement && (element.disabled || element.readOnly))
+    );
+
     // ResmiYaziEditor konfigürasyonuna dönüştür
     const editorConfig: EditorConfig = {
       initialData: initialContent,
-      readOnly: Boolean(userConfig.readOnly),
-      fontFamily: userConfig.fontFamily || userConfig.font_default || 'Times New Roman',
-      fontSize: userConfig.fontSize || '12pt',
+      readOnly: initialReadOnly,
+      fontFamily: userConfig.fontFamily || userConfig.font_default || globalCfg.font_defaultLabel || 'Times New Roman',
+      fontSize: normalizedFontSize,
       lineHeight: userConfig.lineHeight || '1.15',
       pageMargin: userConfig.pageMargin || '1.5cm 1.5cm 0.5cm 1.5cm',
       paragraphSpacing: userConfig.paragraphSpacing || '0pt',
       firstLineIndent: userConfig.firstLineIndent || '1.25cm'
     };
 
+    this.readOnly = Boolean(editorConfig.readOnly);
+
     // Editör nesnesini oluştur
     this.editor = new ResmiYaziEditor(element, editorConfig);
     this.container = (this.editor as any).container || element.nextElementSibling as HTMLElement;
 
-    // Özel yükseklik tanımlıysa uygula
-    if (userConfig.height && this.container) {
-      this.container.style.height = typeof userConfig.height === 'number'
-        ? `${userConfig.height}px`
-        : String(userConfig.height);
+    // Özel yükseklik tanımlıysa uygula (userConfig.height veya CKEDITOR.config.height)
+    const effectiveHeight = userConfig.height !== undefined ? userConfig.height : globalCfg.height;
+    if (effectiveHeight !== undefined && effectiveHeight !== null && this.container) {
+      this.container.style.height = typeof effectiveHeight === 'number'
+        ? `${effectiveHeight}px`
+        : String(effectiveHeight);
     }
     if (userConfig.width && this.container) {
       this.container.style.width = typeof userConfig.width === 'number'
         ? `${userConfig.width}px`
         : String(userConfig.width);
+    }
+
+    // Kendo MVVM enabled/disabled bağlaması değiştiğinde salt-okunur durumunu senkronize et
+    if (typeof MutationObserver !== 'undefined' && element instanceof HTMLTextAreaElement) {
+      this.attrObserver = new MutationObserver(() => {
+        this.setReadOnly(Boolean(element.disabled || element.readOnly));
+      });
+      this.attrObserver.observe(element, {
+        attributes: true,
+        attributeFilter: ['disabled', 'readonly']
+      });
+    }
+
+    // Olgu EBYS Kilitli Canlı Şablon Önizleme Köprüsü (html_template_* yönetim ekranı hariç)
+    const winAny = typeof window !== 'undefined' ? (window as any) : null;
+    const isOlguContext = Boolean(
+      winAny?.olgu ||
+      this.document.getElementById('belgeDuzenle-ilgiler-table') ||
+      name === 'editor1' ||
+      name === 'editor1ebyspdf'
+    );
+    if (isOlguContext && !name.startsWith('html_template_')) {
+      this.templateBridge = attachOlguTemplateBridge(this.editor, element, name);
     }
 
     // Değişiklik dinleyicisi
@@ -98,7 +149,8 @@ export class CKEditorInstanceShim {
    * Editörün güncel HTML içeriğini döndürür.
    */
   getData(): string {
-    return this.editor ? this.editor.getData() : '';
+    const raw = this.editor ? this.editor.getData() : '';
+    return isEmptyEditorHtml(raw) ? '' : raw;
   }
 
   /**
@@ -163,6 +215,10 @@ export class CKEditorInstanceShim {
    */
   destroy(noUpdate: boolean = false): void {
     if (this.status === 'destroyed') return;
+    this.templateBridge?.destroy();
+    this.templateBridge = null;
+    this.attrObserver?.disconnect();
+    this.attrObserver = null;
     if (!noUpdate) {
       this.updateElement();
     }
@@ -540,6 +596,9 @@ export function registerJQueryAdapter($: any): void {
 
     return this.each(function (this: HTMLElement) {
       const editor = CKEDITOR_SHIM.replace(this, options);
+      if ($.fn && typeof $(this).data === 'function') {
+        $(this).data('ckeditorInstance', editor);
+      }
       if (callback) {
         if (editor.status === 'ready') {
           callback.call(editor, this);
@@ -557,7 +616,10 @@ export function registerJQueryAdapter($: any): void {
     const el = this[0];
     if (!el) return undefined;
     const id = el.id || el.getAttribute('name');
-    return id ? CKEDITOR_SHIM.instances[id] : undefined;
+    if (id && CKEDITOR_SHIM.instances[id]) {
+      return CKEDITOR_SHIM.instances[id];
+    }
+    return typeof $(el).data === 'function' ? $(el).data('ckeditorInstance') : undefined;
   };
 
   // $.valHooks for textarea (Metronic / EBYS form val() erişimi için)
@@ -594,6 +656,34 @@ export function registerJQueryAdapter($: any): void {
  * GLOBAL TANIMLAR VE AMD / REQUIREJS ENTEGRASYONU
  * ============================================================================
  */
+let isFocusGuardAttached = false;
+
+function attachBootstrapFocusGuard($?: any): void {
+  if (typeof document === 'undefined') return;
+  const matchSelector = '.rye-find-box, .rye-modal-overlay, .rye-special-chars-overlay, .rye-menubar-panel, .rye-dropdown-menu, .rye-container';
+
+  if (!isFocusGuardAttached) {
+    isFocusGuardAttached = true;
+    document.addEventListener('focusin', (e: FocusEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && typeof target.closest === 'function' && target.closest(matchSelector)) {
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  }
+
+  if ($ && typeof $.fn === 'object' && typeof $(document).on === 'function') {
+    try {
+      $(document).off('focusin.oldstyleRyeFix').on('focusin.oldstyleRyeFix', (e: any) => {
+        const target = e?.target as HTMLElement | null;
+        if (target && typeof target.closest === 'function' && target.closest(matchSelector)) {
+          e.stopImmediatePropagation();
+        }
+      });
+    } catch {}
+  }
+}
+
 export function initCKEditorShim(): void {
   if (typeof window === 'undefined') return;
 
@@ -601,17 +691,19 @@ export function initCKEditorShim(): void {
   (window as any).CKEDITOR = CKEDITOR_SHIM;
 
   // jQuery varsa adaptörü bağla
+  const jq = (window as any).jQuery || (window as any).$;
   if ((window as any).jQuery) {
     registerJQueryAdapter((window as any).jQuery);
   }
   if ((window as any).$ && (window as any).$ !== (window as any).jQuery) {
     registerJQueryAdapter((window as any).$);
   }
+  attachBootstrapFocusGuard(jq);
 
   // Olgu EBYS (RequireJS) AMD Entegrasyonu:
   // require(['ckeditor-core']) ve require(['ckeditor']) çağrılarını karşıla
   const def = (window as any).define;
-  if (typeof def === 'function' && def.amd) {
+  if (!(window as any).__OLDSTYLE_SKIP_AMD_AUTO_DEFINE__ && typeof def === 'function' && def.amd) {
     try {
       def('ckeditor-core', [], () => CKEDITOR_SHIM);
     } catch (e) {}
