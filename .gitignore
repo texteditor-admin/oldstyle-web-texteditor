@@ -31,3 +31,4 @@ ehthumbs.db
 push.bat
 demo-ebys-template.html
 dist/*.map
+dist/chrome-extension/

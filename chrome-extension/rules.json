@@ -1,0 +1,30 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/editor/ckeditor.js"
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://[^/]+/(?:.*/)?plugins/ckeditor[^/]*/ckeditor\\.js(\\?.*)?$",
+      "resourceTypes": ["script"]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "extensionPath": "/editor/adapters/jquery.js"
+      }
+    },
+    "condition": {
+      "regexFilter": "^https?://[^/]+/(?:.*/)?plugins/ckeditor[^/]*/adapters/jquery\\.js(\\?.*)?$",
+      "resourceTypes": ["script"]
+    }
+  }
+]

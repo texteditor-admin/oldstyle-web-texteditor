@@ -170,13 +170,25 @@ Olgu EBYS (`/ui/plugins/ckeditor-4.22.1/`) yapısında `index.html` veya `requir
    - `dist/olgu-ebys/adapters/jquery.js` *(RequireJS `ckeditor` modülü + jQuery adaptörü)*
 4. Sayfayı `Ctrl + Shift + R` ile yenileyip **İçerik**, **Ek İçerik**, **DÜZENLE...**, **Şablon Seç**, **Toolbar Aç/Kapa** ve **PDF Önizleme** akışlarını canlı olarak test edin.
 
-### B. Sunucuya Kalıcı Kurulum (Sıfır Kod Değişikliği)
+### B. Pilot Kullanıcılar İçin Chrome / Edge Eklentisi (Önerilen Test Yöntemi)
+
+Sunucuya yüklemeden önce birden fazla kullanıcıda test etmek için hazır Manifest V3 tarayıcı eklentisini kullanabilirsiniz:
+
+1. Eklenti paketini üretmek (veya güncellemek) için:
+   ```bash
+   python scripts/build-chrome-extension.py
+   ```
+   Bu komut hem açık klasörü (`dist/chrome-extension/`) hem de kullanıcılara dağıtabileceğiniz tek dosyalı ZIP paketini (`dist/oldstyle-ebys-chrome-extension.zip`) üretir.
+2. Test kullanıcıları ZIP dosyasını bir klasöre ayıklayıp Chrome (`chrome://extensions`) veya Edge (`edge://extensions`) adresinde **Geliştirici modu**nu açarak **Paketsiz öğe yükle** ile ayıklanan `oldstyle-ebys-extension` klasörünü seçer.
+3. Eklenti simgesindeki açılır pencereden yeni A4 editör **tek tıkla açılıp kapatılabilir** ve aktif EBYS sekmesi yenilenebilir (`html_template_*` yönetim ekranı otomatik korunur).
+
+### C. Sunucuya Kalıcı Kurulum (Sıfır Kod Değişikliği)
 
 1. Sunucudaki `/ui/plugins/ckeditor-4.22.1/` klasörünün yedeğini alın (`ckeditor.js` ve `adapters/jquery.js`).
 2. `dist/olgu-ebys/ckeditor.js` dosyasını `/ui/plugins/ckeditor-4.22.1/ckeditor.js` üzerine, `dist/olgu-ebys/adapters/jquery.js` dosyasını ise `/ui/plugins/ckeditor-4.22.1/adapters/jquery.js` üzerine kopyalayın.
 3. Ekstra `<link rel="stylesheet">` eklemenize gerek yoktur; CSS paketi `ckeditor.js` içerisinden otomatik yüklenir.
 
-### C. Kilitli Canlı Şablon Önizleme, PDF Kalibrasyonu & Yeniden Derleme
+### D. Kilitli Canlı Şablon Önizleme, PDF Kalibrasyonu & Yeniden Derleme
 
 - **Otomatik Şablon Algılama:** Belge türü ve form alanlarına göre `Olur Yazısı`, `Giden Yazı`, `Müdürlük Olur Yazısı` veya `İlgili Makama` şablonlarından uygun olanı otomatik seçer (araç çubuğundaki **🏛️ Canlı Şablon** menüsünden de değiştirilebilir veya kapatılabilir).
 - **Bölüm Bazlı Akış (`splitBottomSections`):** İmza, Ek İçerik, Ekler, Dağıtım ve `OLUR`/`GİDEN` blokları birbirinden bağımsız akar; yalnızca sığmayan alt bölüm 2. sayfaya geçer ve durum çubuğunda taşma uyarısı gösterilir.
@@ -282,7 +294,9 @@ oldstyle-web-texteditor/
 │   ├── olgu-ebys/                          # Olgu EBYS sıfır-kod drop-in paketi
 │   │   ├── ckeditor.js                     # CSS gömülü tek dosya CKEditor 4 yerine geçen paket
 │   │   └── adapters/jquery.js              # RequireJS & jQuery adaptör stub'ı
+│   ├── oldstyle-ebys-chrome-extension.zip  # Pilot kullanıcılar için hazır Chrome/Edge eklenti ZIP'i
 │   └── types/                              # TypeScript tip tanımları (.d.ts)
+├── chrome-extension/                       # Manifest V3 Chrome/Edge eklenti kaynakları
 ├── docs/
 │   └── KENDO_UI_MIGRATION_GUIDE.md         # Kendo UI & EBYS Entegrasyon Kılavuzu
 ├── src/

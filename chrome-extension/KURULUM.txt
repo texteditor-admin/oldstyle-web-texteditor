@@ -1,0 +1,33 @@
+OldStyle Web Text Editor (Olgu EBYS) — Pilot Kurulum Rehberi
+================================================================
+
+Bu eklenti; Olgu EBYS belge düzenleme ekranlarında eski CKEditor yerine
+gerçek A4 sayfalamalı ve kilitli canlı şablon önizlemeli OldStyle Web Text
+Editor'ü çalıştırır. (Yönetim ekranındaki ŞABLONLAR düzenleyicisine dokunmaz.)
+
+KURULUM ADIMLARI (Google Chrome / Microsoft Edge):
+----------------------------------------------------------------
+1. Size iletilen "oldstyle-ebys-chrome-extension.zip" dosyasını sağ tıklayıp
+   "Tümünü Ayıkla..." diyerek bilgisayarınızda kalıcı bir klasöre çıkarın
+   (örneğin Masaüstü veya Belgeler). İndirilen klasörü silmeyin.
+
+2. Tarayıcınızın adres çubuğuna aşağıdakilerden birini yazıp Enter'a basın:
+   - Google Chrome için : chrome://extensions
+   - Microsoft Edge için: edge://extensions
+
+3. Sağ üst köşeden (veya sol panelden) "Geliştirici modu" (Developer mode)
+   anahtarını AÇIK konuma getirin.
+
+4. "Paketsiz öğe yükle" (Load unpacked) butonuna tıklayın ve 1. adımda
+   çıkardığınız "oldstyle-ebys-extension" klasörünü (içinde manifest.json olan
+   klasörü) seçin.
+
+5. Açık olan EBYS sekmesine geçip Ctrl + F5 ile sayfayı yenileyin.
+
+KULLANIM NOTLARI:
+----------------------------------------------------------------
+- Sağ üstteki eklenti simgesine tıklayarak tek tuşla yeni editörü geçici olarak
+  kapatıp eski CKEditor'e dönebilir ve "Aktif Sekmeyi Yenile" butonunu
+  kullanabilirsiniz.
+- Eklenti güncellendiğinde yeni ZIP içeriğini aynı klasörün üzerine çıkarıp
+  chrome://extensions ekranında eklentinin Yenile (↻) simgesine basmanız yeterlidir.

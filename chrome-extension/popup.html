@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <title>OldStyle EBYS</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 14px;
+      width: 310px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #1e3a8a;
+    }
+    .badge-ver {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #dbeafe;
+      color: #1e40af;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+    .status-label {
+      font-size: 12px;
+      color: #475569;
+    }
+    .status-pill {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: #166534;
+    }
+    .status-pill.is-off {
+      background: #f1f5f9;
+      color: #475569;
+    }
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 6px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .btn-primary {
+      background: #1e40af;
+      color: #ffffff;
+      margin-bottom: 8px;
+    }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-primary.is-off {
+      background: #15803d;
+    }
+    .btn-primary.is-off:hover { background: #166534; }
+    .btn-secondary {
+      background: #e2e8f0;
+      color: #1e293b;
+    }
+    .btn-secondary:hover { background: #cbd5e1; }
+    .info-box {
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: #475569;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 6px;
+      padding: 9px 10px;
+    }
+    .info-box code {
+      font-family: Consolas, monospace;
+      font-size: 11px;
+      background: #dbeafe;
+      padding: 1px 4px;
+      border-radius: 3px;
+      color: #1e3a8a;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">OldStyle Web Text Editor</div>
+    <span class="badge-ver">v1.1.0</span>
+  </div>
+
+  <div class="card">
+    <div class="status-row">
+      <span class="status-label">Editör Durumu:</span>
+      <span id="statusPill" class="status-pill">Yeni A4 Editör Aktif</span>
+    </div>
+    <button id="toggleBtn" type="button" class="btn btn-primary">Geçici Olarak Devre Dışı Bırak</button>
+    <button id="reloadBtn" type="button" class="btn btn-secondary">Aktif Sekmeyi Yenile</button>
+  </div>
+
+  <div class="info-box">
+    Değişiklik sonrası EBYS sekmesini yenileyin. <code>html_template_*</code> şablon yönetim ekranı otomatik olarak korunur.
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
