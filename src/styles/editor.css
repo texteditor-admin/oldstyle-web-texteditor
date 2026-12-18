@@ -1796,6 +1796,9 @@
 }
 
 .rye-tpl-ek-icerik-block {
+  margin-top: 0;
+  margin-bottom: 0;
+  padding: 0;
   user-select: text;
   cursor: text;
 }
@@ -1829,7 +1832,18 @@
   user-select: text;
 }
 
+.rye-editable .rye-tpl-ek-icerik-editable p {
+  white-space: normal;
+}
+
+.rye-tpl-ek-icerik-editable > :first-child,
+.rye-tpl-ek-icerik-editable :first-child > p:first-child,
+.rye-tpl-ek-icerik-editable p:first-child {
+  margin-top: 0 !important;
+}
+
 .rye-tpl-ek-icerik-editable > :last-child,
+.rye-tpl-ek-icerik-editable p:last-child,
 .rye-tpl-ek-icerik-editable table:last-child {
   margin-bottom: 0 !important;
 }
