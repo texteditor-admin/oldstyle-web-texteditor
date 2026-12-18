@@ -133,9 +133,6 @@ export class Toolbar {
           { label: '🏛️ Resmi Yazı Şablonu (2025 Kılavuzu)', action: () => { if (confirm('2025 Resmi Yazışma Kılavuzuna uygun örnek şablon yüklensin mi?')) { this.commands.execute('insertOfficialTemplate'); } } },
           { label: '📂 Belge Aç / İçe Aktar (.docx, .doc, .html, .txt)', shortcut: 'Ctrl+O', action: () => this.commands.execute('importFile') },
           { type: 'separator' },
-          { label: '💾 Kaydet (Word .docx İndir)', shortcut: 'Ctrl+S', action: () => this.commands.execute('exportWord') },
-          { label: '🖨️ Yazdır / PDF Olarak Kaydet', shortcut: 'Ctrl+P', action: () => this.commands.execute('exportPdf') },
-          { type: 'separator' },
           { label: '💻 HTML Kaynak Kodunu Göster/Gizle', action: () => this.callbacks?.onSourceToggle?.() }
         ]
       },
@@ -295,9 +292,7 @@ export class Toolbar {
     const row = document.createElement('div');
     row.className = 'rye-toolbar-row rye-row-standard';
 
-    // 1.1 Dosya & Arama Araçları
-    row.appendChild(this.createToolBtn('save', Icons.save, 'Kaydet (Word .docx İndir) (Ctrl+S)', () => this.commands.execute('exportWord')));
-    row.appendChild(this.createToolBtn('print', Icons.print, 'Yazdır / PDF Olarak Kaydet (Ctrl+P)', () => this.commands.execute('exportPdf')));
+    // 1.1 Arama Araçları
     row.appendChild(this.createToolBtn('find', Icons.find, 'Bul (Ctrl+F)', () => this.callbacks?.onFindToggle?.()));
     row.appendChild(this.createToolBtn('replace', Icons.replace, 'Bul ve Değiştir (Ctrl+H)', () => this.callbacks?.onFindToggle?.()));
 
@@ -505,19 +500,6 @@ export class Toolbar {
 
     // 3.2 Sayfa Genişliği / Yakınlaştırma (Zoom) Dropdown
     row.appendChild(this.createZoomDropdown());
-
-    // 3.3 Yazdır... Butonu
-    const printBtn = document.createElement('button');
-    printBtn.type = 'button';
-    printBtn.className = 'rye-btn-text';
-    printBtn.title = 'Yazdır... (Baskı Önizleme & PDF)';
-    printBtn.innerHTML = `<span>Yazdır...</span>`;
-    printBtn.addEventListener('mousedown', (e) => e.preventDefault());
-    printBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      this.commands.execute('exportPdf');
-    });
-    row.appendChild(printBtn);
 
     row.appendChild(this.createSeparator());
 
