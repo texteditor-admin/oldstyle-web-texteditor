@@ -152,7 +152,7 @@ export class Toolbar {
           { label: '🔍 Bul...', shortcut: 'Ctrl+F', action: () => this.callbacks?.onFindToggle?.() },
           { label: '🔁 Değiştir...', shortcut: 'Ctrl+H', action: () => this.callbacks?.onFindToggle?.() },
           { type: 'separator' },
-          { label: '🔲 Tümünü Seç', shortcut: 'Ctrl+A', action: () => document.execCommand('selectAll') }
+          { label: '🔲 Tümünü Seç', shortcut: 'Ctrl+A', action: () => this.commands.execute('selectAll') }
         ]
       },
       {
@@ -840,7 +840,7 @@ export class Toolbar {
 
   private createLineSpacingDropdown(): HTMLElement {
     const dropdown = document.createElement('div');
-    dropdown.className = 'rye-dropdown rye-combobox';
+    dropdown.className = 'rye-dropdown rye-combobox rye-lineheight-dropdown';
 
     const trigger = document.createElement('button');
     trigger.type = 'button';
@@ -865,6 +865,7 @@ export class Toolbar {
     options.forEach(opt => {
       const el = document.createElement('div');
       el.className = 'rye-dropdown-item';
+      el.setAttribute('data-value', opt.val);
       el.innerText = opt.label;
       el.addEventListener('mousedown', (e) => e.preventDefault());
       el.addEventListener('click', () => {
@@ -886,7 +887,7 @@ export class Toolbar {
 
   private createParagraphSpacingDropdown(): HTMLElement {
     const dropdown = document.createElement('div');
-    dropdown.className = 'rye-dropdown rye-combobox';
+    dropdown.className = 'rye-dropdown rye-combobox rye-paraspacing-dropdown';
 
     const trigger = document.createElement('button');
     trigger.type = 'button';
@@ -910,6 +911,7 @@ export class Toolbar {
     options.forEach(opt => {
       const el = document.createElement('div');
       el.className = 'rye-dropdown-item';
+      el.setAttribute('data-value', opt.val);
       el.innerText = opt.label;
       el.addEventListener('mousedown', (e) => e.preventDefault());
       el.addEventListener('click', () => {
@@ -933,7 +935,7 @@ export class Toolbar {
 
   private createFirstLineIndentDropdown(): HTMLElement {
     const dropdown = document.createElement('div');
-    dropdown.className = 'rye-dropdown rye-combobox';
+    dropdown.className = 'rye-dropdown rye-combobox rye-indent-dropdown';
 
     const trigger = document.createElement('button');
     trigger.type = 'button';
@@ -957,6 +959,7 @@ export class Toolbar {
     options.forEach(opt => {
       const el = document.createElement('div');
       el.className = 'rye-dropdown-item';
+      el.setAttribute('data-value', opt.val);
       el.innerText = opt.label;
       el.addEventListener('mousedown', (e) => e.preventDefault());
       el.addEventListener('click', () => {
@@ -1291,7 +1294,41 @@ export class Toolbar {
       });
     }
 
-    // 5. Yatay Cetvel senkronizasyonu
+    // 5. Paragraf Satır Aralığı, Paragraf Boşluğu ve İlk Satır Girintisi senkronizasyonu
+    const currentLineHeight = this.commands.queryBlockValue('lineHeight');
+    const lineHeightPanel = this.element.querySelector('.rye-lineheight-dropdown .rye-dropdown-panel');
+    if (lineHeightPanel) {
+      const normLh = currentLineHeight ? String(parseFloat(currentLineHeight) || currentLineHeight).trim() : '';
+      lineHeightPanel.querySelectorAll('.rye-dropdown-item').forEach(el => {
+        const val = el.getAttribute('data-value') || '';
+        const normVal = String(parseFloat(val) || val).trim();
+        if (normLh && normLh === normVal) {
+          el.classList.add('is-selected');
+        } else {
+          el.classList.remove('is-selected');
+        }
+      });
+    }
+
+    const currentParaSpacing = this.commands.queryBlockValue('marginBottom');
+    const paraLabelEl = this.element.querySelector('.rye-paraspacing-dropdown .rye-label');
+    if (paraLabelEl && currentParaSpacing) {
+      paraLabelEl.textContent = currentParaSpacing === '0pt' || currentParaSpacing === '0px'
+        ? '0pt Boşluk'
+        : `${currentParaSpacing} Boşluk`;
+    } else if (paraLabelEl && !currentParaSpacing) {
+      paraLabelEl.textContent = '0pt Boşluk';
+    }
+
+    const currentIndent = this.commands.queryBlockValue('textIndent');
+    const indentLabelEl = this.element.querySelector('.rye-indent-dropdown .rye-label');
+    if (indentLabelEl && currentIndent) {
+      indentLabelEl.textContent = `${currentIndent} Girinti`;
+    } else if (indentLabelEl && !currentIndent) {
+      indentLabelEl.textContent = '1.25cm Girinti';
+    }
+
+    // 6. Yatay Cetvel senkronizasyonu
     this.ruler?.updateFromSelection();
   }
 }

@@ -15,6 +15,7 @@ export interface CommandContext {
   getData?: () => string;
   onHtmlLoaded?: (html: string) => void;
   onStateChange?: () => void;
+  onAfterCommand?: (command: string) => void;
 }
 
 export interface StoredFormat {
@@ -80,6 +81,49 @@ export class CommandRegistry {
     this.ctx.selection.restore();
 
     switch (command) {
+      case 'setData':
+        this.ctx.onHtmlLoaded?.(value || '<p><br></p>');
+        break;
+
+      case 'selectAll': {
+        const sel = window.getSelection();
+        if (!sel) break;
+        const anchorNode = sel.anchorNode;
+        const anchorEl = anchorNode
+          ? (anchorNode.nodeType === Node.ELEMENT_NODE ? (anchorNode as HTMLElement) : anchorNode.parentElement)
+          : null;
+        const ekEditable = anchorEl?.closest<HTMLElement>('[data-rye-ek-icerik-editable="true"]');
+        const range = document.createRange();
+        if (ekEditable) {
+          range.selectNodeContents(ekEditable);
+        } else {
+          const nodes: HTMLElement[] = [];
+          this.ctx.editable.querySelectorAll<HTMLElement>(':scope > .rye-page').forEach((page) => {
+            Array.from(page.children).forEach((child) => {
+              if (
+                child instanceof HTMLElement &&
+                !child.hasAttribute('data-rye-locked') &&
+                !child.classList.contains('rye-page-footer-badge') &&
+                !child.classList.contains('rye-page-break')
+              ) {
+                nodes.push(child);
+              }
+            });
+          });
+          if (nodes.length > 0) {
+            range.setStartBefore(nodes[0]);
+            range.setEndAfter(nodes[nodes.length - 1]);
+          } else {
+            range.selectNodeContents(this.ctx.editable);
+          }
+        }
+        sel.removeAllRanges();
+        sel.addRange(range);
+        this.ctx.selection.save();
+        this.ctx.onStateChange?.();
+        break;
+      }
+
       case 'undo':
         this.ctx.history.undo();
         break;
@@ -387,6 +431,23 @@ export class CommandRegistry {
       default:
         console.warn(`[ResmiYaziEditor] Bilinmeyen komut: ${command}`);
     }
+
+    const nonMutatingCommands = new Set([
+      'copy',
+      'pilcrow',
+      'formatPainter',
+      'exportWord',
+      'exportPdf',
+      'save',
+      'print',
+      'selectAll',
+      'setData',
+      'undo',
+      'redo'
+    ]);
+    if (!nonMutatingCommands.has(command)) {
+      this.ctx.onAfterCommand?.(command);
+    }
   }
 
   private applyBorder(borderStyles: Partial<CSSStyleDeclaration>): void {
@@ -599,8 +660,19 @@ export class CommandRegistry {
     }
 
     if (blocks.length === 0) {
-      document.execCommand('formatBlock', false, 'p');
-      blocks = this.ctx.selection.getSelectedBlocks();
+      const pages = Array.from(this.ctx.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
+      pages.forEach((page) => {
+        Array.from(page.children).forEach((child) => {
+          if (
+            child instanceof HTMLElement &&
+            !child.hasAttribute('data-rye-locked') &&
+            !child.classList.contains('rye-page-footer-badge') &&
+            !child.classList.contains('rye-page-break')
+          ) {
+            blocks.push(child);
+          }
+        });
+      });
     }
 
     blocks.forEach(block => {
@@ -609,9 +681,17 @@ export class CommandRegistry {
       } else {
         (block.style as any)[property] = '';
       }
+      if (property === 'lineHeight') {
+        block.querySelectorAll<HTMLElement>('span, font, strong, em, b, i, u').forEach((child) => {
+          if (child.style && child.style.lineHeight) {
+            child.style.lineHeight = '';
+          }
+        });
+      }
     });
 
     this.ctx.history.record(true);
+    this.ctx.onStateChange?.();
   }
 
   private applyIndent(increase: boolean): void {

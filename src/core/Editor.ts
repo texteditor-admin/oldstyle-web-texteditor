@@ -164,6 +164,23 @@ export class ResmiYaziEditor extends Emitter {
       onStateChange: () => {
         this.toolbar?.updateState();
         this.statusBar?.update();
+      },
+      onAfterCommand: () => {
+        const selNode = window.getSelection()?.anchorNode;
+        const selEl = selNode
+          ? (selNode.nodeType === Node.ELEMENT_NODE ? (selNode as HTMLElement) : selNode.parentElement)
+          : null;
+        const ekEditable = selEl?.closest<HTMLElement>('[data-rye-ek-icerik-editable="true"]');
+        if (ekEditable) {
+          ekEditable.setAttribute('data-rye-ek-dirty', '1');
+          this.fire('ekIcerikChange', ekEditable.innerHTML);
+          this.pagination.scheduleRepaginate();
+          this.toolbar?.updateState();
+          this.statusBar?.update();
+          return;
+        }
+        this.onContentChange();
+        this.toolbar?.updateState();
       }
     });
 
@@ -888,18 +905,6 @@ export class ResmiYaziEditor extends Emitter {
   execute(command: string, value?: any): void {
     this.commands.execute(command, value);
     this.toolbar.updateState();
-    const selNode = window.getSelection()?.anchorNode;
-    const selEl = selNode
-      ? (selNode.nodeType === Node.ELEMENT_NODE ? (selNode as HTMLElement) : selNode.parentElement)
-      : null;
-    const ekEditable = selEl?.closest<HTMLElement>('[data-rye-ek-icerik-editable="true"]');
-    if (ekEditable) {
-      ekEditable.setAttribute('data-rye-ek-dirty', '1');
-      this.fire('ekIcerikChange', ekEditable.innerHTML);
-      this.pagination.scheduleRepaginate();
-      return;
-    }
-    this.onContentChange();
   }
 
   focus(): void {

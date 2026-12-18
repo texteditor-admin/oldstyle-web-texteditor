@@ -38,6 +38,30 @@ export class SelectionManager {
     return range;
   }
 
+  private isEditableBlock(el: HTMLElement): boolean {
+    if (
+      el === this.rootElement ||
+      el.classList.contains('rye-page') ||
+      el.classList.contains('rye-page-footer-badge') ||
+      el.classList.contains('rye-page-break')
+    ) {
+      return false;
+    }
+
+    const lockedAncestor = el.closest('[data-rye-locked="true"]');
+    if (lockedAncestor) {
+      const ekEditable = el.closest<HTMLElement>('[data-rye-ek-icerik-editable="true"]');
+      if (!ekEditable) {
+        return false;
+      }
+      if (el === ekEditable && ekEditable.querySelector('p, div, h1, h2, h3, h4, h5, h6, li, td, th, blockquote')) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   getSelectedBlocks(): HTMLElement[] {
     const range = this.getRange() || this.savedRange;
     if (!range) return [];
@@ -51,14 +75,14 @@ export class SelectionManager {
       : range.startContainer.parentElement;
 
     while (startEl && startEl !== this.rootElement) {
-      if (blockTags.includes(startEl.tagName) && !startEl.classList.contains('rye-page')) {
+      if (blockTags.includes(startEl.tagName) && this.isEditableBlock(startEl)) {
         break;
       }
       startEl = startEl.parentElement;
     }
 
     if (range.collapsed) {
-      if (startEl && startEl !== this.rootElement && !startEl.classList.contains('rye-page')) {
+      if (startEl && this.isEditableBlock(startEl)) {
         return [startEl];
       }
       // If root element directly contains text, wrap or return
@@ -74,7 +98,7 @@ export class SelectionManager {
       {
         acceptNode: (node: Node) => {
           const el = node as HTMLElement;
-          if (blockTags.includes(el.tagName) && el !== this.rootElement && !el.classList.contains('rye-page')) {
+          if (blockTags.includes(el.tagName) && this.isEditableBlock(el)) {
             if (range.intersectsNode(el)) {
               return NodeFilter.FILTER_ACCEPT;
             }
@@ -90,7 +114,7 @@ export class SelectionManager {
       currentNode = walker.nextNode();
     }
 
-    if (blocks.length === 0 && startEl && startEl !== this.rootElement) {
+    if (blocks.length === 0 && startEl && this.isEditableBlock(startEl)) {
       blocks.push(startEl);
     }
 

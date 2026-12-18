@@ -1713,19 +1713,13 @@
   padding-bottom: var(--rye-tpl-pad-bottom, 39mm);
   padding-left: var(--rye-tpl-pad-left, 16mm);
   text-align: var(--rye-tpl-p-align, justify);
-  line-height: var(--rye-tpl-line-height, 1.42) !important;
+  line-height: var(--rye-tpl-line-height, 1.42);
   font-size: 12pt;
 }
 
 .rye-editable.rye-template-active .rye-page > p,
-.rye-editable.rye-template-active .rye-page > div:not([data-rye-locked="true"]),
-.rye-editable.rye-template-active .rye-page > p *,
-.rye-editable.rye-template-active .rye-page > div:not([data-rye-locked="true"]) * {
-  line-height: var(--rye-tpl-line-height, 1.42) !important;
-}
-
-.rye-editable.rye-template-active .rye-page > p,
 .rye-editable.rye-template-active .rye-page > div:not([data-rye-locked="true"]) {
+  line-height: var(--rye-tpl-line-height, 1.42);
   text-indent: var(--rye-tpl-p-indent, 0);
   margin-bottom: var(--rye-tpl-para-spacing, 11px);
 }
