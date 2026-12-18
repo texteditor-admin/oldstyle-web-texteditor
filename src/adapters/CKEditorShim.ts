@@ -71,10 +71,24 @@ export class CKEditorInstanceShim {
     const normalizedFontSize = /^\d+(\.\d+)?$/.test(String(rawFontSize).trim())
       ? `${String(rawFontSize).trim()}pt`
       : String(rawFontSize);
-    const initialReadOnly = Boolean(
-      userConfig.readOnly ||
-      (element instanceof HTMLTextAreaElement && (element.disabled || element.readOnly))
-    );
+    const isEkIcerikInstance = name === 'editor2' || name === 'editor2ebyspdf';
+    const shouldForceEditableForEkIcerik = (): boolean => {
+      if (!isEkIcerikInstance || userConfig.readOnly) return false;
+      const mainId = name === 'editor2ebyspdf' ? 'editor1ebyspdf' : 'editor1';
+      const mainEl = this.document.getElementById(mainId);
+      if (!mainEl) return false;
+      if (mainEl instanceof HTMLTextAreaElement) {
+        return !mainEl.disabled && !mainEl.readOnly;
+      }
+      return true;
+    };
+
+    const initialReadOnly = shouldForceEditableForEkIcerik()
+      ? false
+      : Boolean(
+          userConfig.readOnly ||
+          (element instanceof HTMLTextAreaElement && (element.disabled || element.readOnly))
+        );
 
     // ResmiYaziEditor konfigürasyonuna dönüştür
     const editorConfig: EditorConfig = {
@@ -110,6 +124,10 @@ export class CKEditorInstanceShim {
     // Kendo MVVM enabled/disabled bağlaması değiştiğinde salt-okunur durumunu senkronize et
     if (typeof MutationObserver !== 'undefined' && element instanceof HTMLTextAreaElement) {
       this.attrObserver = new MutationObserver(() => {
+        if (shouldForceEditableForEkIcerik()) {
+          if (this.readOnly) this.setReadOnly(false);
+          return;
+        }
         this.setReadOnly(Boolean(element.disabled || element.readOnly));
       });
       this.attrObserver.observe(element, {

@@ -285,9 +285,12 @@ export function extractOlguDocumentData(
 
   // Ek İçerik kontrolü (editor1 düzenlenirken editor2 varsa ekle)
   const win = typeof window !== 'undefined' ? (window as any) : null;
+  const ekInstanceName = instanceName === 'editor1ebyspdf' ? 'editor2ebyspdf' : 'editor2';
   const ekIcerikHtml =
+    win?.CKEDITOR?.instances?.[ekInstanceName]?.getData?.() ||
     win?.CKEDITOR?.instances?.editor2?.getData?.() ||
     win?.CKEDITOR?.instances?.editor2ebyspdf?.getData?.() ||
+    belge?.EkIcerikString ||
     '';
 
   // Şablon türü otomatik tespiti
@@ -325,7 +328,7 @@ export function extractOlguDocumentData(
       GittigiYerIcerikArasiBoslukSatirlari: '',
       IcerikImzaArasiBoslukSatirlari: '',
       ImzaMetinleri: imzaMetinleri,
-      EkIcerik: ekIcerikHtml ? '1' : '',
+      EkIcerik: ekIcerikHtml,
       BoslukluEkIcerik: ekIcerikHtml,
       EklerMetni: eklerMetni,
       DagitimMetniVarMi: dagitimVarMi,
@@ -434,8 +437,13 @@ export function attachOlguTemplateBridge(
   }
 
   const doc = targetEl.ownerDocument || document;
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const ekInstanceName = instanceName === 'editor1ebyspdf' ? 'editor2ebyspdf' : 'editor2';
   let destroyed = false;
   let debounceTimer: any = null;
+  let ekPollTimer: any = null;
+  let boundEkInstance: any = null;
+  let isSyncingEkIcerik = false;
   let manualPresetOverride: string | null = null;
   const observers: MutationObserver[] = [];
 
@@ -460,6 +468,60 @@ export function attachOlguTemplateBridge(
 
   // İlk açılışta şablonu uygula
   applyUpdate();
+
+  // Çift yönlü Ek İçerik senkronizasyonu (editor1 satır içi <-> editor2)
+  const syncToEkInstance = (html: string) => {
+    if (destroyed || isSyncingEkIcerik) return;
+    isSyncingEkIcerik = true;
+    try {
+      const ekInst = win?.CKEDITOR?.instances?.[ekInstanceName];
+      if (ekInst && typeof ekInst.setData === 'function') {
+        const curData = typeof ekInst.getData === 'function' ? ekInst.getData() : '';
+        if (curData !== html) {
+          ekInst.setData(html);
+        }
+        ekInst.updateElement?.();
+      }
+      const ctx = tryGetBelgeDuzenleModel();
+      if (ctx?.belge && typeof ctx.belge.set === 'function') {
+        ctx.belge.set('EkIcerikString', html);
+      } else if (ctx?.belge) {
+        ctx.belge.EkIcerikString = html;
+      }
+    } finally {
+      isSyncingEkIcerik = false;
+    }
+  };
+
+  editor.on('ekIcerikChange', syncToEkInstance);
+
+  const onExternalEkChange = () => {
+    if (destroyed || isSyncingEkIcerik) return;
+    scheduleUpdate();
+  };
+
+  const bindEkInstance = (): boolean => {
+    if (destroyed) return true;
+    const ekInst = win?.CKEDITOR?.instances?.[ekInstanceName];
+    if (!ekInst || typeof ekInst.on !== 'function') return false;
+    if (boundEkInstance === ekInst) return true;
+    boundEkInstance = ekInst;
+    ekInst.on('change', onExternalEkChange);
+    ekInst.on('dataReady', onExternalEkChange);
+    scheduleUpdate();
+    return true;
+  };
+
+  if (!bindEkInstance() && typeof setInterval !== 'undefined') {
+    let tries = 0;
+    ekPollTimer = setInterval(() => {
+      tries++;
+      if (bindEkInstance() || tries >= 25 || destroyed) {
+        clearInterval(ekPollTimer);
+        ekPollTimer = null;
+      }
+    }, 150);
+  }
 
   // Form alanları (Sayı, Konu, Tarih, vb.) değiştiğinde güncelle
   const modalRoot = targetEl.closest('.modal.bootstrap-dialog') || doc.body;
@@ -506,6 +568,11 @@ export function attachOlguTemplateBridge(
     destroy: () => {
       destroyed = true;
       if (debounceTimer) clearTimeout(debounceTimer);
+      if (ekPollTimer) clearInterval(ekPollTimer);
+      editor.off?.('ekIcerikChange', syncToEkInstance);
+      boundEkInstance?.removeListener?.('change', onExternalEkChange);
+      boundEkInstance?.removeListener?.('dataReady', onExternalEkChange);
+      boundEkInstance = null;
       modalRoot?.removeEventListener('input', onFormChange, true);
       modalRoot?.removeEventListener('change', onFormChange, true);
       observers.forEach((o) => o.disconnect());

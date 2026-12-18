@@ -210,7 +210,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 &nbsp;</div>
 </div>
 
-<div data-visible="{{Belge.EkIcerik}}"><span style="font-size:12pt;"><span style="font-family:Times New Roman;">{{Belge.BoslukluEkIcerik}}</span></span></div>
+<div data-visible="{{Belge.EkIcerik}}" data-rye-ek-icerik-slot="true"><span style="font-size:12pt;"><span style="font-family:Times New Roman;">{{Belge.BoslukluEkIcerik}}</span></span></div>
 
 <div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 0.8em;">{{Belge.EklerMetni}}</div>
 
@@ -319,7 +319,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="text-align:center; width: 33%; white-space: nowrap;"><span data-visible="{{Belge.ImzaMetinleri[0]}}"><span>{{Belge.ImzaMetinleri[0]}}</span></span></div>
 </div>
 
-<div data-visible="{{Belge.EkIcerik}}">{{Belge.EkIcerik}}</div>
+<div data-visible="{{Belge.EkIcerik}}" data-rye-ek-icerik-slot="true">{{Belge.BoslukluEkIcerik}}</div>
 
 <div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 0.8em;">{{Belge.EklerMetni}}</div>
 
@@ -426,7 +426,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="text-align:center; width: 33%; white-space: nowrap;"><span data-visible="{{Belge.ImzaMetinleri[0]}}"><span data-invisible="{{Belge.ElektronikImzaliMi}}">İmza<br /></span><span>{{Belge.ImzaMetinleri[0]}}</span></span></div>
 </div>
 
-<div data-visible="{{Belge.EkIcerik}}"><p><span style="font-size:12pt;"><span style="font-family:Times New Roman;">{{Belge.BoslukluEkIcerik}}</span></span></p></div>
+<div data-visible="{{Belge.EkIcerik}}" data-rye-ek-icerik-slot="true"><p><span style="font-size:12pt;"><span style="font-family:Times New Roman;">{{Belge.BoslukluEkIcerik}}</span></span></p></div>
 
 <div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 0.8em;">{{Belge.EklerMetni}}</div>
 

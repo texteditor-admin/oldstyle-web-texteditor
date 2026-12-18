@@ -264,7 +264,22 @@ export class ResmiYaziEditor extends Emitter {
     });
 
     // Input & Typing
-    this.editable.addEventListener('input', () => {
+    this.editable.addEventListener('input', (e: Event) => {
+      const targetEl = e.target instanceof HTMLElement ? e.target : null;
+      const selNode = window.getSelection()?.anchorNode;
+      const selEl = selNode
+        ? (selNode.nodeType === Node.ELEMENT_NODE ? (selNode as HTMLElement) : selNode.parentElement)
+        : null;
+      const ekEditable =
+        targetEl?.closest<HTMLElement>('[data-rye-ek-icerik-editable="true"]') ||
+        selEl?.closest<HTMLElement>('[data-rye-ek-icerik-editable="true"]');
+      if (ekEditable) {
+        ekEditable.setAttribute('data-rye-ek-dirty', '1');
+        this.fire('ekIcerikChange', ekEditable.innerHTML);
+        this.pagination.scheduleRepaginate();
+        return;
+      }
+
       this.history.record();
       this.onContentChange();
     });
@@ -363,49 +378,75 @@ export class ResmiYaziEditor extends Emitter {
     // 0. Kilitli Şablon Modu Sınır Koruması (Backspace / Delete / Ctrl+A)
     if (this.isLockedTemplateActive()) {
       const sel = window.getSelection();
+      let ekEditable: HTMLElement | null = null;
       if (sel && sel.rangeCount > 0) {
         const anchorEl = sel.anchorNode?.nodeType === Node.ELEMENT_NODE
           ? (sel.anchorNode as HTMLElement)
           : sel.anchorNode?.parentElement;
-        if (anchorEl && anchorEl.closest('[data-rye-locked="true"]')) {
+        ekEditable = anchorEl?.closest<HTMLElement>('[data-rye-ek-icerik-editable="true"]') || null;
+        if (anchorEl && anchorEl.closest('[data-rye-locked="true"]') && !ekEditable) {
           e.preventDefault();
           return true;
         }
       }
 
-      if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (sel && sel.rangeCount > 0 && sel.isCollapsed) {
-          const editableNodes = this.getAllEditableNodes();
-          if (editableNodes.length > 0) {
-            const range = sel.getRangeAt(0);
-            if (e.key === 'Backspace') {
-              const firstEditable = editableNodes[0];
-              if (firstEditable.contains(range.startContainer) && this.isCaretAtEdge(firstEditable, range, 'start')) {
-                e.preventDefault();
-                return true;
-              }
-            } else if (e.key === 'Delete') {
-              const lastEditable = editableNodes[editableNodes.length - 1];
-              if (lastEditable.contains(range.endContainer) && this.isCaretAtEdge(lastEditable, range, 'end')) {
-                e.preventDefault();
-                return true;
+      if (ekEditable && sel && sel.rangeCount > 0) {
+        if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey && sel.isCollapsed) {
+          const range = sel.getRangeAt(0);
+          if (e.key === 'Backspace' && this.isCaretAtEdge(ekEditable, range, 'start')) {
+            e.preventDefault();
+            return true;
+          }
+          if (e.key === 'Delete' && this.isCaretAtEdge(ekEditable, range, 'end')) {
+            e.preventDefault();
+            return true;
+          }
+        }
+
+        if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyA' || (e.key || '').toLowerCase() === 'a')) {
+          e.preventDefault();
+          e.stopPropagation();
+          const r = document.createRange();
+          r.selectNodeContents(ekEditable);
+          sel.removeAllRanges();
+          sel.addRange(r);
+          return true;
+        }
+      } else {
+        if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          if (sel && sel.rangeCount > 0 && sel.isCollapsed) {
+            const editableNodes = this.getAllEditableNodes();
+            if (editableNodes.length > 0) {
+              const range = sel.getRangeAt(0);
+              if (e.key === 'Backspace') {
+                const firstEditable = editableNodes[0];
+                if (firstEditable.contains(range.startContainer) && this.isCaretAtEdge(firstEditable, range, 'start')) {
+                  e.preventDefault();
+                  return true;
+                }
+              } else if (e.key === 'Delete') {
+                const lastEditable = editableNodes[editableNodes.length - 1];
+                if (lastEditable.contains(range.endContainer) && this.isCaretAtEdge(lastEditable, range, 'end')) {
+                  e.preventDefault();
+                  return true;
+                }
               }
             }
           }
         }
-      }
 
-      if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyA' || (e.key || '').toLowerCase() === 'a')) {
-        const editableNodes = this.getAllEditableNodes();
-        if (editableNodes.length > 0 && sel) {
-          e.preventDefault();
-          e.stopPropagation();
-          const r = document.createRange();
-          r.setStartBefore(editableNodes[0]);
-          r.setEndAfter(editableNodes[editableNodes.length - 1]);
-          sel.removeAllRanges();
-          sel.addRange(r);
-          return true;
+        if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyA' || (e.key || '').toLowerCase() === 'a')) {
+          const editableNodes = this.getAllEditableNodes();
+          if (editableNodes.length > 0 && sel) {
+            e.preventDefault();
+            e.stopPropagation();
+            const r = document.createRange();
+            r.setStartBefore(editableNodes[0]);
+            r.setEndAfter(editableNodes[editableNodes.length - 1]);
+            sel.removeAllRanges();
+            sel.addRange(r);
+            return true;
+          }
         }
       }
     }
@@ -847,6 +888,17 @@ export class ResmiYaziEditor extends Emitter {
   execute(command: string, value?: any): void {
     this.commands.execute(command, value);
     this.toolbar.updateState();
+    const selNode = window.getSelection()?.anchorNode;
+    const selEl = selNode
+      ? (selNode.nodeType === Node.ELEMENT_NODE ? (selNode as HTMLElement) : selNode.parentElement)
+      : null;
+    const ekEditable = selEl?.closest<HTMLElement>('[data-rye-ek-icerik-editable="true"]');
+    if (ekEditable) {
+      ekEditable.setAttribute('data-rye-ek-dirty', '1');
+      this.fire('ekIcerikChange', ekEditable.innerHTML);
+      this.pagination.scheduleRepaginate();
+      return;
+    }
     this.onContentChange();
   }
 

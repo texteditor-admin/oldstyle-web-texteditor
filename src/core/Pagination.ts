@@ -63,6 +63,7 @@ export class PaginationManager {
         container.style.setProperty('--rye-tpl-line-height', o.bodyLineHeight || '1.42');
         container.style.setProperty('--rye-tpl-para-spacing', o.bodyParaSpacing || '11px');
       }
+      this.editable.querySelectorAll('[data-rye-ek-dirty]').forEach(el => el.removeAttribute('data-rye-ek-dirty'));
     } else {
       this.editable.classList.remove('rye-template-active');
       this.bottomOverflowedToNewPage = false;
@@ -216,7 +217,7 @@ export class PaginationManager {
     }
   }
 
-  private splitBottomSections(bottomHtml: string): { label: string; html: string }[] {
+  private splitBottomSections(bottomHtml: string): { label: string; html: string; editableSlot?: 'ekIcerik' }[] {
     if (!bottomHtml || !bottomHtml.trim() || typeof document === 'undefined') {
       return [];
     }
@@ -225,13 +226,23 @@ export class PaginationManager {
     const rawChildren = Array.from(temp.children).filter((el) => {
       const txt = (el.textContent || '').replace(/[\u00A0\s]/g, '');
       const hasMedia = Boolean(el.querySelector('img, table, hr, svg'));
-      return txt.length > 0 || hasMedia;
+      const isEkSlot = el.getAttribute('data-rye-ek-icerik-slot') === 'true' || Boolean(el.querySelector('[data-rye-ek-icerik-slot="true"]'));
+      return txt.length > 0 || hasMedia || isEkSlot;
     }) as HTMLElement[];
 
-    const sections: { label: string; html: string }[] = [];
+    const sections: { label: string; html: string; editableSlot?: 'ekIcerik' }[] = [];
     for (let idx = 0; idx < rawChildren.length; idx++) {
       const el = rawChildren[idx];
       const txt = (el.textContent || '').replace(/\u00A0/g, ' ').trim();
+
+      if (el.getAttribute('data-rye-ek-icerik-slot') === 'true' || el.querySelector('[data-rye-ek-icerik-slot="true"]')) {
+        sections.push({
+          label: 'Ek İçerik (Düzenlenebilir)',
+          html: el.innerHTML,
+          editableSlot: 'ekIcerik'
+        });
+        continue;
+      }
 
       // "Dağıtım :" başlığı ile hemen altındaki Gereği/Bilgi listesini birlikte tut
       if (/^Dağıtım\s*:$/i.test(txt) && idx + 1 < rawChildren.length) {
@@ -365,6 +376,14 @@ export class PaginationManager {
 
       let pages = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
       const isTplActive = Boolean(this.templateSpec && this.templateSpec.enabled);
+
+      // Düzenlenebilir Ek İçerik alanını reflow öncesi koru (imleç ve yapılan değişiklikler kaybolmasın)
+      const existingEkEditable = this.editable.querySelector<HTMLElement>('[data-rye-ek-icerik-editable="true"]');
+      const isEditingEkIcerik = Boolean(existingEkEditable && sel && sel.rangeCount > 0 && existingEkEditable.contains(sel.anchorNode));
+      const isEkDirty = existingEkEditable?.getAttribute('data-rye-ek-dirty') === '1';
+      if (existingEkEditable && (isEditingEkIcerik || isEkDirty)) {
+        existingEkEditable.remove();
+      }
 
       // Kilitli şablon alt bloğunu reflow öncesi geçici olarak ayır
       this.editable.querySelectorAll('.rye-tpl-bottom-block').forEach(el => el.remove());
@@ -513,11 +532,32 @@ export class PaginationManager {
         let targetPage = pages[pages.length - 1];
 
         for (const section of bottomSections) {
-          const sectionBlock = this.createLockedEl(
-            'rye-tpl-bottom-block',
-            section.label,
-            section.html
-          );
+          let sectionBlock: HTMLElement;
+          if (section.editableSlot === 'ekIcerik') {
+            sectionBlock = document.createElement('div');
+            sectionBlock.className = 'rye-tpl-bottom-block rye-tpl-ek-icerik-block';
+            sectionBlock.setAttribute('data-rye-locked', 'true');
+            sectionBlock.setAttribute('data-rye-label', section.label);
+            sectionBlock.setAttribute('contenteditable', 'false');
+
+            let innerEditable: HTMLElement;
+            if (existingEkEditable && (isEditingEkIcerik || isEkDirty)) {
+              innerEditable = existingEkEditable;
+            } else {
+              innerEditable = document.createElement('div');
+              innerEditable.className = 'rye-tpl-ek-icerik-editable';
+              innerEditable.setAttribute('data-rye-ek-icerik-editable', 'true');
+              innerEditable.setAttribute('contenteditable', 'true');
+              innerEditable.innerHTML = section.html;
+            }
+            sectionBlock.appendChild(innerEditable);
+          } else {
+            sectionBlock = this.createLockedEl(
+              'rye-tpl-bottom-block',
+              section.label,
+              section.html
+            );
+          }
           const tailFooter =
             targetPage.querySelector(':scope > .rye-tpl-page-footer') ||
             targetPage.querySelector(':scope > .rye-page-footer-badge');
