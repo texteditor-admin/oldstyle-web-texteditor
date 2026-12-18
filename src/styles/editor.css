@@ -1710,7 +1710,7 @@
 .rye-editable.rye-template-active .rye-page {
   padding-top: var(--rye-tpl-pad-top, 16mm);
   padding-right: var(--rye-tpl-pad-right, 16.5mm);
-  padding-bottom: var(--rye-tpl-pad-bottom, 50mm);
+  padding-bottom: var(--rye-tpl-pad-bottom, 39mm);
   padding-left: var(--rye-tpl-pad-left, 16mm);
   text-align: var(--rye-tpl-p-align, justify);
   line-height: var(--rye-tpl-line-height, 1.42) !important;
@@ -1827,6 +1827,11 @@
   min-height: 1.2em;
   cursor: text;
   user-select: text;
+}
+
+.rye-tpl-ek-icerik-editable > :last-child,
+.rye-tpl-ek-icerik-editable table:last-child {
+  margin-bottom: 0 !important;
 }
 
 .rye-status-template-badge {
