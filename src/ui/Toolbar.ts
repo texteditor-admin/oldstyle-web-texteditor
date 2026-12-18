@@ -130,7 +130,6 @@ export class Toolbar {
         title: 'Dosya',
         items: [
           { label: '📄 Yeni Belge', shortcut: 'Ctrl+N', action: () => { if (confirm('Mevcut belge sıfırlansın mı?')) { this.commands.execute('setData', '<p><br></p>'); } } },
-          { label: '🏛️ Resmi Yazı Şablonu (2025 Kılavuzu)', action: () => { if (confirm('2025 Resmi Yazışma Kılavuzuna uygun örnek şablon yüklensin mi?')) { this.commands.execute('insertOfficialTemplate'); } } },
           { label: '📂 Belge Aç / İçe Aktar (.docx, .doc, .html, .txt)', shortcut: 'Ctrl+O', action: () => this.commands.execute('importFile') },
           { type: 'separator' },
           { label: '💻 HTML Kaynak Kodunu Göster/Gizle', action: () => this.callbacks?.onSourceToggle?.() }
@@ -209,10 +208,7 @@ export class Toolbar {
           { type: 'separator' },
           { label: '📃 Sayfa Sonu Ekle (A4)', shortcut: 'Ctrl+Enter', action: () => this.commands.execute('insertPageBreak') },
           { label: '➖ Yatay Çizgi Ekle', action: () => this.commands.execute('horizontalLine') },
-          { label: '§ Özel Simgeler (§, ₺, Para, Matematik)...', action: () => this.commands.execute('specialCharacters') },
-          { type: 'separator' },
-          { label: '🔝 Üstbilgi...', action: () => this.callbacks?.onHeaderClick?.() },
-          { label: '🔚 Altbilgi...', action: () => this.callbacks?.onFooterClick?.() }
+          { label: '§ Özel Simgeler (§, ₺, Para, Matematik)...', action: () => this.commands.execute('specialCharacters') }
         ]
       },
       {
