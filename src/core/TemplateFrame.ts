@@ -200,14 +200,10 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 
 <div data-visible="{{Belge.IcerikImzaArasiBoslukSatirlari}}">{{Belge.IcerikImzaArasiBoslukSatirlari}}</div>
 
-<div style="display:flex; margin-top: 0.9em; margin-bottom: 0.5em; ">
-<div style="text-align: center; width: 50%;"><br />
-<span data-visible="{{Belge.ImzaMetinleri[1]}}"><span>{{Belge.ImzaMetinleri[1]}}</span></span><br />
-&nbsp;</div>
+<div style="display:flex; gap:5px; justify-content:space-between; margin-bottom: 0.5em; white-space: nowrap;">
+<div style="text-align:center; width: 50%; white-space: nowrap;"><span data-visible="{{Belge.ImzaMetinleri[1]}}"><span>{{Belge.ImzaMetinleri[1]}}</span></span></div>
 
-<div style="width: 50%; text-align: center;"><br />
-<span data-visible="{{Belge.ImzaMetinleri[0]}}"><span>{{Belge.ImzaMetinleri[0]}}</span></span><br />
-&nbsp;</div>
+<div style="text-align:center; width: 50%; white-space: nowrap;"><span data-visible="{{Belge.ImzaMetinleri[0]}}"><span>{{Belge.ImzaMetinleri[0]}}</span></span></div>
 </div>
 
 <div data-visible="{{Belge.EkIcerik}}" data-rye-ek-icerik-slot="true"><span style="font-size:12pt;"><span style="font-family:Times New Roman;">{{Belge.BoslukluEkIcerik}}</span></span></div>
@@ -654,6 +650,31 @@ export function splitOlguBodyTemplate(bodyHtml: string): {
   return { topTemplate: bodyHtml, bottomTemplate: '' };
 }
 
+function markEkIcerikSlots(bottomTemplate: string): string {
+  if (!bottomTemplate || !/EkIcerik/i.test(bottomTemplate) || typeof document === 'undefined') {
+    return bottomTemplate;
+  }
+
+  const temp = document.createElement('div');
+  temp.innerHTML = bottomTemplate;
+  let modified = false;
+
+  Array.from(temp.children).forEach((el) => {
+    if (/\{\{\s*Belge\.(?:Bosluklu)?EkIcerik\s*\}\}/i.test(el.outerHTML)) {
+      if (!el.hasAttribute('data-rye-ek-icerik-slot')) {
+        el.setAttribute('data-rye-ek-icerik-slot', 'true');
+        modified = true;
+      }
+      if (/\{\{\s*Belge\.EkIcerik\s*\}\}/i.test(el.innerHTML)) {
+        el.innerHTML = el.innerHTML.replace(/\{\{\s*Belge\.EkIcerik\s*\}\}/gi, '{{Belge.BoslukluEkIcerik}}');
+        modified = true;
+      }
+    }
+  });
+
+  return modified ? temp.innerHTML : bottomTemplate;
+}
+
 export function buildLockedTemplateFromPreset(
   presetKey: string,
   data: OlguTemplateData,
@@ -678,6 +699,7 @@ export function buildLockedTemplateFromPreset(
   };
 
   const { topTemplate, bottomTemplate } = splitOlguBodyTemplate(bodyTpl);
+  const taggedBottomTemplate = markEkIcerikSlots(bottomTemplate);
 
   return {
     id: customServerTemplate?.id || preset.id,
@@ -685,7 +707,7 @@ export function buildLockedTemplateFromPreset(
     enabled: true,
     headerHtml: renderOlguHtml(headerTpl, data),
     topHtml: renderOlguHtml(topTemplate, data),
-    bottomHtml: renderOlguHtml(bottomTemplate, data),
+    bottomHtml: renderOlguHtml(taggedBottomTemplate, data),
     footerHtml: renderOlguHtml(footerTpl, data),
     options
   };

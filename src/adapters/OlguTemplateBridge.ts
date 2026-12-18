@@ -1,5 +1,7 @@
 import { ResmiYaziEditor } from '../core/Editor';
 import {
+  LockedTemplateOptions,
+  OLGU_TEMPLATE_PRESETS,
   OlguTemplateData,
   buildLockedTemplateFromPreset
 } from '../core/TemplateFrame';
@@ -7,6 +9,135 @@ import {
 export interface OlguBridgeHandle {
   refresh: () => void;
   destroy: () => void;
+}
+
+export interface OlguDynamicServerTemplate {
+  id?: string;
+  name?: string;
+  headerHtml?: string;
+  bodyHtml?: string;
+  footerHtml?: string;
+  options?: Partial<LockedTemplateOptions>;
+}
+
+const SERVER_TEMPLATE_TTL_MS = 60_000;
+const SERVER_TEMPLATE_CACHE = new Map<string, { fetchedAt: number; tpl: OlguDynamicServerTemplate | null }>();
+const SERVER_TEMPLATE_INFLIGHT = new Map<string, Promise<OlguDynamicServerTemplate | null>>();
+let serverTemplateAuthBlocked = false;
+
+function getCachedServerTemplate(templateId: string | null): OlguDynamicServerTemplate | null {
+  if (!templateId) return null;
+  const entry = SERVER_TEMPLATE_CACHE.get(templateId);
+  if (!entry) return null;
+  if (Date.now() - entry.fetchedAt > SERVER_TEMPLATE_TTL_MS) {
+    SERVER_TEMPLATE_CACHE.delete(templateId);
+    return null;
+  }
+  return entry.tpl;
+}
+
+function hasFreshCacheEntry(templateId: string | null): boolean {
+  if (!templateId) return true;
+  const entry = SERVER_TEMPLATE_CACHE.get(templateId);
+  if (!entry) return false;
+  if (Date.now() - entry.fetchedAt > SERVER_TEMPLATE_TTL_MS) {
+    SERVER_TEMPLATE_CACHE.delete(templateId);
+    return false;
+  }
+  return true;
+}
+
+function fetchOlguServerTemplate(templateId: string): Promise<OlguDynamicServerTemplate | null> {
+  if (!templateId || serverTemplateAuthBlocked) {
+    return Promise.resolve(null);
+  }
+
+  const cachedEntry = SERVER_TEMPLATE_CACHE.get(templateId);
+  if (cachedEntry && Date.now() - cachedEntry.fetchedAt <= SERVER_TEMPLATE_TTL_MS) {
+    return Promise.resolve(cachedEntry.tpl);
+  }
+
+  const inflight = SERVER_TEMPLATE_INFLIGHT.get(templateId);
+  if (inflight) {
+    return inflight;
+  }
+
+  const win = typeof window !== 'undefined' ? (window as any) : null;
+  const ajax = win?.jQuery?.ajax;
+  if (typeof ajax !== 'function') {
+    return Promise.resolve(null);
+  }
+
+  const promise = new Promise<OlguDynamicServerTemplate | null>((resolve) => {
+    try {
+      const req = ajax.call(win.jQuery, {
+        url: `/api/admin/html-template-detailed/${encodeURIComponent(templateId)}`,
+        type: 'GET',
+        dataType: 'json',
+        cache: false
+      });
+
+      const onSuccess = (res: any) => {
+        const bodyHtml = typeof res?.Content?.Body === 'string' ? res.Content.Body : '';
+        if (!bodyHtml.trim()) {
+          SERVER_TEMPLATE_CACHE.set(templateId, { fetchedAt: Date.now(), tpl: null });
+          resolve(null);
+          return;
+        }
+
+        const srvOpts = res?.Content?.Options || {};
+        const options: Partial<LockedTemplateOptions> = {};
+        if (typeof res?.Content?.Css === 'string' && res.Content.Css.trim()) {
+          options.bodyCss = res.Content.Css;
+        }
+        if (typeof srvOpts.DisplayHeaderOnFirstPage === 'boolean') {
+          options.displayHeaderOnFirstPage = srvOpts.DisplayHeaderOnFirstPage;
+        }
+        if (typeof srvOpts.FooterOnlyOnLastPage === 'boolean') {
+          options.footerOnlyOnLastPage = srvOpts.FooterOnlyOnLastPage;
+        }
+        if (typeof srvOpts.PageNumberTemplate === 'string' && srvOpts.PageNumberTemplate.trim()) {
+          options.pageNumberTemplate = srvOpts.PageNumberTemplate;
+        }
+
+        const tpl: OlguDynamicServerTemplate = {
+          id: String(res?.Id || templateId),
+          name: String(res?.Description || '').trim() || undefined,
+          headerHtml: typeof res?.Content?.Header === 'string' ? res.Content.Header : undefined,
+          bodyHtml,
+          footerHtml: typeof res?.Content?.Footer === 'string' ? res.Content.Footer : undefined,
+          options
+        };
+
+        SERVER_TEMPLATE_CACHE.set(templateId, { fetchedAt: Date.now(), tpl });
+        resolve(tpl);
+      };
+
+      const onError = (xhr: any) => {
+        const status = xhr?.status;
+        if (status === 401 || status === 403) {
+          serverTemplateAuthBlocked = true;
+        }
+        SERVER_TEMPLATE_CACHE.set(templateId, { fetchedAt: Date.now(), tpl: null });
+        resolve(null);
+      };
+
+      if (typeof req?.done === 'function' && typeof req?.fail === 'function') {
+        req.done(onSuccess).fail(onError);
+      } else if (typeof req?.then === 'function') {
+        req.then(onSuccess, onError);
+      } else {
+        resolve(null);
+      }
+    } catch {
+      resolve(null);
+    }
+  }).finally(() => {
+    SERVER_TEMPLATE_INFLIGHT.delete(templateId);
+  });
+
+  SERVER_TEMPLATE_INFLIGHT.set(templateId, promise);
+  return promise;
 }
 
 function escapeHtml(str: string): string {
@@ -80,6 +211,7 @@ export function extractOlguDocumentData(
 ): {
   data: OlguTemplateData;
   suggestedPreset: string;
+  templateId: string | null;
 } {
   const doc = targetEl.ownerDocument || document;
   const scopeRoot: ParentNode =
@@ -355,6 +487,14 @@ export function extractOlguDocumentData(
     }
   };
 
+  const rawTemplateId = belge?.BirimBelgeTuru?.TemplateId;
+  let templateId: string | null =
+    typeof rawTemplateId === 'number' && rawTemplateId > 0
+      ? String(rawTemplateId)
+      : (typeof rawTemplateId === 'string' && /^\d+$/.test(rawTemplateId.trim()) && Number(rawTemplateId.trim()) > 0
+          ? rawTemplateId.trim()
+          : OLGU_TEMPLATE_PRESETS[suggestedPreset]?.id || null);
+
   const hasLiveFormMetadata = Boolean(
     konuRaw ||
     ilgiLines.length > 0 ||
@@ -365,7 +505,7 @@ export function extractOlguDocumentData(
 
   if (win) {
     if (hasLiveFormMetadata) {
-      win.__OLDSTYLE_LAST_OLGU_DOC__ = { data, suggestedPreset };
+      win.__OLDSTYLE_LAST_OLGU_DOC__ = { data, suggestedPreset, templateId };
     } else if (win.__OLDSTYLE_LAST_OLGU_DOC__?.data) {
       // İmza öncesi pdf-editor modalında Belge Düzenle DOM'da değilse son bilinen belge bilgilerini kullan
       const cached = win.__OLDSTYLE_LAST_OLGU_DOC__;
@@ -399,6 +539,9 @@ export function extractOlguDocumentData(
       if (!belgeTuru && cached.suggestedPreset) {
         suggestedPreset = cached.suggestedPreset;
       }
+      if (!(typeof rawTemplateId === 'number' && rawTemplateId > 0) && cached.templateId) {
+        templateId = cached.templateId;
+      }
     }
 
     // pdf-editor (İmza Öncesi İçerik Düzenle) tek başına açıldıysa ve hiç imza yoksa alt blok yüksekliğini koru
@@ -414,7 +557,7 @@ export function extractOlguDocumentData(
     }
   }
 
-  return { data, suggestedPreset };
+  return { data, suggestedPreset, templateId };
 }
 
 export function attachOlguTemplateBridge(
@@ -454,10 +597,46 @@ export function attachOlguTemplateBridge(
       return;
     }
 
-    const { data, suggestedPreset } = extractOlguDocumentData(targetEl, instanceName);
-    const presetKey = manualPresetOverride || suggestedPreset;
-    const spec = buildLockedTemplateFromPreset(presetKey, data);
+    const extracted = extractOlguDocumentData(targetEl, instanceName);
+    const presetKey = manualPresetOverride || extracted.suggestedPreset;
+    const targetTemplateId = manualPresetOverride
+      ? (OLGU_TEMPLATE_PRESETS[manualPresetOverride]?.id || extracted.templateId)
+      : extracted.templateId;
+    const cachedServerTpl = getCachedServerTemplate(targetTemplateId);
+
+    const spec = buildLockedTemplateFromPreset(
+      presetKey,
+      extracted.data,
+      cachedServerTpl || undefined
+    );
     editor.setLockedTemplate(spec);
+
+    if (
+      targetTemplateId &&
+      !hasFreshCacheEntry(targetTemplateId) &&
+      !serverTemplateAuthBlocked &&
+      typeof win?.jQuery?.ajax === 'function'
+    ) {
+      fetchOlguServerTemplate(targetTemplateId).then((serverTpl) => {
+        if (!serverTpl || destroyed || editor.state === 'destroyed') return;
+        if (!editor.isLockedTemplateActive() && editor.getPagination().getLockedTemplate() !== null) {
+          return;
+        }
+        const activeSelNode = doc.getSelection?.()?.anchorNode;
+        const activeSelEl = activeSelNode
+          ? (activeSelNode.nodeType === Node.ELEMENT_NODE ? (activeSelNode as HTMLElement) : activeSelNode.parentElement)
+          : null;
+        if (activeSelEl?.closest('[data-rye-ek-icerik-editable="true"]')) {
+          scheduleUpdate();
+          return;
+        }
+        const latest = extractOlguDocumentData(targetEl, instanceName);
+        const curPresetKey = manualPresetOverride || latest.suggestedPreset;
+        editor.setLockedTemplate(
+          buildLockedTemplateFromPreset(curPresetKey, latest.data, serverTpl)
+        );
+      });
+    }
   };
 
   const scheduleUpdate = () => {
@@ -557,10 +736,29 @@ export function attachOlguTemplateBridge(
   (editor as any)._olguBridgeRefresh = (presetKey?: string) => {
     if (presetKey) {
       manualPresetOverride = presetKey;
+      const manualId = OLGU_TEMPLATE_PRESETS[presetKey.toUpperCase()]?.id;
+      if (manualId) {
+        SERVER_TEMPLATE_CACHE.delete(manualId);
+      }
     }
-    const { data, suggestedPreset } = extractOlguDocumentData(targetEl, instanceName);
-    const spec = buildLockedTemplateFromPreset(manualPresetOverride || suggestedPreset, data);
+    const latest = extractOlguDocumentData(targetEl, instanceName);
+    const resolvedKey = manualPresetOverride || latest.suggestedPreset;
+    const targetTemplateId = manualPresetOverride
+      ? (OLGU_TEMPLATE_PRESETS[manualPresetOverride.toUpperCase()]?.id || latest.templateId)
+      : latest.templateId;
+    const spec = buildLockedTemplateFromPreset(resolvedKey, latest.data);
     editor.setLockedTemplate(spec);
+
+    if (targetTemplateId && !serverTemplateAuthBlocked && typeof win?.jQuery?.ajax === 'function') {
+      fetchOlguServerTemplate(targetTemplateId).then((serverTpl) => {
+        if (!serverTpl || destroyed || editor.state === 'destroyed') return;
+        const refreshed = extractOlguDocumentData(targetEl, instanceName);
+        const activeKey = manualPresetOverride || refreshed.suggestedPreset;
+        editor.setLockedTemplate(
+          buildLockedTemplateFromPreset(activeKey, refreshed.data, serverTpl)
+        );
+      });
+    }
   };
 
   return {
