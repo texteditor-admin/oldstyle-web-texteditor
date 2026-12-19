@@ -86,10 +86,10 @@ export interface OlguTemplatePreset {
 }
 
 const DEFAULT_OLGU_OPTIONS: LockedTemplateOptions = {
-  marginTopMm: 9,
+  marginTopMm: 5,
   marginBottomMm: 8,
-  marginLeftMm: 16,
-  marginRightMm: 16.5,
+  marginLeftMm: 14.12,
+  marginRightMm: 15.12,
   headerHeightMm: 7,
   footerHeightMm: 32,
   displayHeaderOnFirstPage: true,
@@ -98,7 +98,7 @@ const DEFAULT_OLGU_OPTIONS: LockedTemplateOptions = {
     '<div style="text-align:center;font-size: 67%;">Sayfa <span>{Page}</span>/<span>{PageCount}</span></div>',
   bodyTextIndent: '0',
   bodyTextAlign: 'justify',
-  bodyLineHeight: '1.42',
+  bodyLineHeight: '1.25',
   bodyParaSpacing: '11px'
 };
 
@@ -218,7 +218,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1.2em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1em;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -235,7 +235,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div data-visible="{{Belge.EletronikImzaliMi}}" style="text-align:center;width: 25%;font-weight: bold; font-style:italic;">&nbsp;</div>
 </div>
 
-<div style="margin-bottom: 1.2em;text-align:center;">GİDEN</div>
+<div style="margin-bottom: 1em;text-align:center;">GİDEN</div>
 
 <div style="text-align:center;">{{Belge.OlurMetni}}</div>
 
@@ -307,7 +307,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 
 <div data-visible="{{Belge.IcerikImzaArasiBoslukSatirlari}}">{{Belge.IcerikImzaArasiBoslukSatirlari}}</div>
 
-<div style="display:flex; gap:5px; justify-content:space-between; margin-top: 0.9em; margin-bottom: 0.5em; white-space: nowrap;">
+<div style="display:flex; gap:5px; justify-content:space-between; margin-top: 0; margin-bottom: 0.5em; white-space: nowrap;">
 <div style="text-align:center; width: 33%; white-space: nowrap;"><span data-visible="{{Belge.ImzaMetinleri[2]}}"><span>{{Belge.ImzaMetinleri[2]}}</span></span></div>
 
 <div style="text-align:center; width: 33%; white-space: nowrap;"><span data-visible="{{Belge.ImzaMetinleri[1]}}"><span>{{Belge.ImzaMetinleri[1]}}</span></span></div>
@@ -327,7 +327,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1.2em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1em;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -344,7 +344,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="text-align:center; display: inline-block; min-width: 25%; white-space: pre-line;">{{Belge.ArzMetinleri[1]}}</div>
 </div>
 
-<div style="margin-bottom: 1.2em;text-align:center;">OLUR</div>
+<div style="margin-bottom: 1em;text-align:center;">OLUR</div>
 
 <div style="text-align:center; white-space: nowrap;">{{Belge.OlurMetni}}</div>
 </div>`
@@ -414,7 +414,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 
 <div data-visible="{{Belge.IcerikImzaArasiBoslukSatirlari}}">{{Belge.IcerikImzaArasiBoslukSatirlari}}</div>
 
-<div style="display:flex; gap:5px; justify-content:space-between; margin-top: 0.9em; margin-bottom: 0.5em; white-space: nowrap;">
+<div style="display:flex; gap:5px; justify-content:space-between; margin-top: 0; margin-bottom: 0.5em; white-space: nowrap;">
 <div style="text-align:center; width: 33%; white-space: nowrap;"><span data-visible="{{Belge.ImzaMetinleri[2]}}"><span data-invisible="{{Belge.ElektronikImzaliMi}}">İmza<br /></span><span>{{Belge.ImzaMetinleri[2]}}</span></span></div>
 
 <div style="text-align:center; width: 33%; white-space: nowrap;"><span data-visible="{{Belge.ImzaMetinleri[1]}}"><span data-invisible="{{Belge.ElektronikImzaliMi}}">İmza<br /></span><span>{{Belge.ImzaMetinleri[1]}}</span></span></div>
@@ -434,7 +434,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1.2em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1em;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -443,7 +443,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="text-align:center; display: inline-block; min-width: 25%; white-space: pre-line;">{{Belge.ArzMetinleri[0]}}</div>
 </div>
 
-<div style="margin-bottom: 1.2em;text-align:center;">OLUR</div>
+<div style="margin-bottom: 1em;text-align:center;">OLUR</div>
 
 <div data-invisible="{{Belge.ElektronikImzaliMi}}" style="text-align:center;">İmza</div>
 

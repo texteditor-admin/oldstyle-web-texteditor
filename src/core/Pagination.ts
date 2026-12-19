@@ -60,7 +60,7 @@ export class PaginationManager {
         container.style.setProperty('--rye-tpl-footer-height', `${o.footerHeightMm}mm`);
         container.style.setProperty('--rye-tpl-p-indent', o.bodyTextIndent || '0');
         container.style.setProperty('--rye-tpl-p-align', o.bodyTextAlign || 'justify');
-        container.style.setProperty('--rye-tpl-line-height', o.bodyLineHeight || '1.42');
+        container.style.setProperty('--rye-tpl-line-height', o.bodyLineHeight || '1.25');
         container.style.setProperty('--rye-tpl-para-spacing', o.bodyParaSpacing || '11px');
       }
       this.editable.querySelectorAll('[data-rye-ek-dirty]').forEach(el => el.removeAttribute('data-rye-ek-dirty'));
