@@ -1742,6 +1742,8 @@
   left: var(--rye-tpl-pad-left, 16mm);
   right: var(--rye-tpl-pad-right, 16.5mm);
   height: var(--rye-tpl-footer-height, 32mm);
+  background: #ffffff;
+  z-index: 2;
   overflow: hidden;
   user-select: none;
   pointer-events: none;
