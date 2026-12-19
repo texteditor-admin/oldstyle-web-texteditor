@@ -87,7 +87,7 @@ export interface OlguTemplatePreset {
 
 const DEFAULT_OLGU_OPTIONS: LockedTemplateOptions = {
   marginTopMm: 9,
-  marginBottomMm: 13,
+  marginBottomMm: 8,
   marginLeftMm: 16,
   marginRightMm: 16.5,
   headerHeightMm: 7,
@@ -629,7 +629,7 @@ export function splitOlguBodyTemplate(bodyHtml: string): {
     return { topTemplate: '', bottomTemplate: '' };
   }
 
-  const wrappedRegex = /<p\b[^>]*>[\s\S]*?\{\{\s*Belge\.(?:Bosluklu)?Icerik\s*\}\}[\s\S]*?<\/p>/i;
+  const wrappedRegex = /<p\b[^>]*>(?:(?!<\/p>)[\s\S])*?\{\{\s*Belge\.(?:Bosluklu)?Icerik\s*\}\}(?:(?!<\/p>)[\s\S])*?<\/p>/i;
   const wrappedMatch = wrappedRegex.exec(bodyHtml);
   if (wrappedMatch) {
     return {
