@@ -87,7 +87,7 @@ export interface OlguTemplatePreset {
 
 const DEFAULT_OLGU_OPTIONS: LockedTemplateOptions = {
   marginTopMm: 9,
-  marginBottomMm: 19,
+  marginBottomMm: 13,
   marginLeftMm: 16,
   marginRightMm: 16.5,
   headerHeightMm: 7,
