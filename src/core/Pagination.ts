@@ -609,11 +609,14 @@ export class PaginationManager {
           const paddingBottom = parseFloat(comp.paddingBottom) || 94.5;
           const printableBottom = pageRect.bottom - paddingBottom;
 
-          const lastChild = children[children.length - 1];
-          const lastRect = lastChild.getBoundingClientRect();
+          let maxBottom = 0;
+          for (let k = 0; k < children.length; k++) {
+            const b = children[k].getBoundingClientRect().bottom;
+            if (b > maxBottom) maxBottom = b;
+          }
 
-          if (lastRect.bottom > printableBottom + 1) {
-            return true;
+          if (maxBottom > pageRect.top) {
+            return maxBottom > printableBottom + 1;
           }
         }
       } catch {}

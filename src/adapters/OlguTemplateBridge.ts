@@ -24,6 +24,66 @@ const BIRIM_CACHE_TTL_MS = 300_000;
 const BIRIM_CACHE = new Map<string, { fetchedAt: number; birim: any | null }>();
 const BIRIM_INFLIGHT = new Map<string, Promise<any | null>>();
 
+function installBelgeDetayNetworkListener(): void {
+  if (typeof window === 'undefined') return;
+  const win = window as any;
+  if (win.__OLDSTYLE_BELGE_XHR_HOOKED__) return;
+  win.__OLDSTYLE_BELGE_XHR_HOOKED__ = true;
+
+  const handleBelgePayload = (raw: any) => {
+    try {
+      const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const belgeObj = obj && typeof obj === 'object' ? (obj.Data && typeof obj.Data === 'object' ? obj.Data : obj) : null;
+      if (
+        belgeObj &&
+        typeof belgeObj === 'object' &&
+        (Array.isArray(belgeObj.BelgeOnaylari) ||
+          Array.isArray(belgeObj.BelgeIlgileri) ||
+          typeof belgeObj.IcerikString === 'string' ||
+          typeof belgeObj.Konu === 'string')
+      ) {
+        win.__OLDSTYLE_LAST_BELGE_DETAY__ = belgeObj;
+        win.dispatchEvent(new CustomEvent('oldstyle:olgu-belge-detay'));
+      }
+    } catch {}
+  };
+
+  try {
+    const XHRProto = win.XMLHttpRequest?.prototype;
+    if (XHRProto && typeof XHRProto.open === 'function' && typeof XHRProto.send === 'function') {
+      const origOpen = XHRProto.open;
+      const origSend = XHRProto.send;
+
+      XHRProto.open = function (method: string, url: string | URL, ...rest: any[]) {
+        try {
+          (this as any).__oldstyleReqUrl = typeof url === 'string' ? url : String(url || '');
+        } catch {}
+        return origOpen.apply(this, [method, url, ...rest]);
+      };
+
+      XHRProto.send = function (...args: any[]) {
+        try {
+          const reqUrl = String((this as any).__oldstyleReqUrl || '');
+          if (/api\/ebys\/belgeyiayrintilioku/i.test(reqUrl)) {
+            this.addEventListener('load', function (this: XMLHttpRequest) {
+              if (this.status >= 200 && this.status < 300) {
+                if (this.responseType === '' || this.responseType === 'text') {
+                  handleBelgePayload(this.responseText);
+                } else if (this.response) {
+                  handleBelgePayload(this.response);
+                }
+              }
+            });
+          }
+        } catch {}
+        return origSend.apply(this, args);
+      };
+    }
+  } catch {}
+}
+
+installBelgeDetayNetworkListener();
+
 function getCachedBirim(birimId: string | null): any | null {
   if (!birimId) return null;
   const entry = BIRIM_CACHE.get(birimId);
@@ -336,14 +396,20 @@ export function extractOlguDocumentData(
     targetEl.closest('.modal.bootstrap-dialog') ||
     doc;
 
-  const modelCtx = tryGetBelgeDuzenleModel();
+  const isBelgeDuzenleDomOpen = Boolean(doc.querySelector('#belgeDuzenle-belgeonaylari-table'));
+  const modelCtx = isBelgeDuzenleDomOpen || instanceName !== 'editor1ebyspdf'
+    ? tryGetBelgeDuzenleModel()
+    : null;
+  const fallbackModelCtx = modelCtx || tryGetBelgeDuzenleModel();
+  const networkBelge = typeof window !== 'undefined' ? (window as any).__OLDSTYLE_LAST_BELGE_DETAY__ : null;
   const islemlerCtx = tryGetBelgeIslemleriBirim();
-  const belge = modelCtx?.belge;
+  const belge = modelCtx?.belge || networkBelge || fallbackModelCtx?.belge;
 
   const dropdownBirimId = readKendoRawValue('#birimlerDropDown', doc);
   const rawBirimIdCandidate =
     modelCtx?.birim?.Id ??
     belge?.BirimId ??
+    belge?.EbysBirimi?.Id ??
     islemlerCtx?.birim?.Id ??
     islemlerCtx?.birimId ??
     (dropdownBirimId && /^\d+$/.test(dropdownBirimId) ? dropdownBirimId : null);
@@ -356,7 +422,7 @@ export function extractOlguDocumentData(
       : null;
 
   const cachedBirim = getCachedBirim(birimId);
-  const birim = modelCtx?.birim || cachedBirim || islemlerCtx?.birim || null;
+  const birim = modelCtx?.birim || belge?.EbysBirimi || cachedBirim || islemlerCtx?.birim || null;
 
   // Logo URL
   const logoImg = doc.querySelector<HTMLImageElement>('.page-logo img.logo-default');
@@ -366,7 +432,13 @@ export function extractOlguDocumentData(
   const belgeTuruEl =
     scopeRoot.querySelector('[data-bind*="belge.BelgeTuru.Tanim"]') ||
     doc.querySelector('[data-bind*="belge.BelgeTuru.Tanim"]');
-  const belgeTuru = (belge?.BelgeTuru?.Tanim || belgeTuruEl?.textContent || '').trim();
+  const belgeTuru = (
+    belge?.BelgeTuru?.Tanim ||
+    belge?.BelgeTuruTanimi ||
+    belge?.BirimBelgeTuru?.Tanim ||
+    belgeTuruEl?.textContent ||
+    ''
+  ).trim();
 
   // Sayı / Tarih / Konu
   const sayiInput =
@@ -407,7 +479,9 @@ export function extractOlguDocumentData(
 
   // İlgiler (#belgeDuzenle-ilgiler-table)
   const ilgiLines: string[] = [];
-  const dsIlgiler = modelCtx?.dtsIlgiler?.data ? modelCtx.dtsIlgiler.data() : null;
+  const dsIlgiler =
+    (modelCtx?.dtsIlgiler?.data ? modelCtx.dtsIlgiler.data() : null) ||
+    (Array.isArray(belge?.BelgeIlgileri) ? belge.BelgeIlgileri.filter((r: any) => !r?.SilinmisMi) : null);
   if (dsIlgiler && dsIlgiler.length > 0) {
     for (let i = 0; i < dsIlgiler.length; i++) {
       const row = dsIlgiler[i];
@@ -429,7 +503,9 @@ export function extractOlguDocumentData(
 
   // Ekler (#belgeDuzenle-ekler-table)
   const ekLines: string[] = [];
-  const dsEkler = modelCtx?.dtsEkler?.data ? modelCtx.dtsEkler.data() : null;
+  const dsEkler =
+    (modelCtx?.dtsEkler?.data ? modelCtx.dtsEkler.data() : null) ||
+    (Array.isArray(belge?.BelgeEkleri) ? belge.BelgeEkleri.filter((r: any) => !r?.SilinmisMi) : null);
   if (dsEkler && dsEkler.length > 0) {
     for (let i = 0; i < dsEkler.length; i++) {
       const row = dsEkler[i];
@@ -456,12 +532,16 @@ export function extractOlguDocumentData(
     neden: string;
   }
   const dagitimList: DagitimRow[] = [];
-  const dsDagitim = modelCtx?.dtsDagitimlar?.data ? modelCtx.dtsDagitimlar.data() : null;
+  const dsDagitim =
+    (modelCtx?.dtsDagitimlar?.data ? modelCtx.dtsDagitimlar.data() : null) ||
+    (Array.isArray(belge?.BelgeDagitimlari) ? belge.BelgeDagitimlari.filter((r: any) => !r?.SilinmisMi) : null);
   if (dsDagitim && dsDagitim.length > 0) {
     for (let i = 0; i < dsDagitim.length; i++) {
       const row = dsDagitim[i];
-      const alici = (row.Alici || '').trim();
-      const neden = (row.GondermeNedeniTanimi || 'Gereği').trim();
+      const alici = String(
+        row.Alici || row.DagitimYeriTanimi || row.BirimTanimi || row.KurumTanimi || row.Tanim || ''
+      ).trim();
+      const neden = String(row.GondermeNedeniTanimi || (row.GondermeNedeniKodu === 'B' ? 'Bilgi' : 'Gereği')).trim();
       if (alici) dagitimList.push({ alici, neden });
     }
   } else {
@@ -504,22 +584,25 @@ export function extractOlguDocumentData(
   const olurlar: string[] = [];
   const paraflar: string[] = [];
 
-  const dsOnay = modelCtx?.dsBelgeOnaylari?.data ? modelCtx.dsBelgeOnaylari.data() : null;
+  const dsOnay =
+    (modelCtx?.dsBelgeOnaylari?.data ? modelCtx.dsBelgeOnaylari.data() : null) ||
+    (Array.isArray(belge?.BelgeOnaylari) ? belge.BelgeOnaylari : null);
   if (dsOnay && dsOnay.length > 0) {
     for (let i = 0; i < dsOnay.length; i++) {
       const row = dsOnay[i];
       const tur = String(row.TurTanimi || '').trim();
+      const turKodu = String(row.TurKodu || '').trim().toUpperCase();
       const kisi = String(row.KullaniciTanimi || '').trim();
       const unvan = String(row.Unvan || row.KullaniciUnvani || '').trim();
       const formatted = unvan
         ? `${escapeHtml(kisi)}<br />${escapeHtml(unvan)}`
         : parsePersonWithTitle(kisi);
 
-      if (/olur/i.test(tur)) {
+      if (/olur/i.test(tur) || turKodu === 'O') {
         olurlar.push(formatted);
-      } else if (/arz/i.test(tur)) {
+      } else if (/arz/i.test(tur) || turKodu === 'A') {
         arzlar.push(formatted);
-      } else if (/paraf/i.test(tur)) {
+      } else if (/paraf/i.test(tur) || turKodu === 'P') {
         paraflar.push(formatted.replace(/<br \/>/g, ' - '));
       } else if (formatted) {
         imzalar.push(formatted);
@@ -555,6 +638,7 @@ export function extractOlguDocumentData(
   const bilgiAlinacakText =
     readKendoValue('[data-bind*="belge.BilgiAlinacakKullaniciId"]', scopeRoot) ||
     readKendoValue('[data-bind*="belge.BilgiAlinacakKullaniciId"]', doc) ||
+    String(belge?.BilgiAlinacakKullaniciTanimi || belge?.BilgiAlinacakKisi || '').trim() ||
     (doc.querySelector('.username')?.textContent || '').trim();
   const parsedBilgi = parsePersonWithTitle(bilgiAlinacakText).split('<br />');
   const bilgiKisi = parsedBilgi[0] || escapeHtml(bilgiAlinacakText);
@@ -822,8 +906,16 @@ export function attachOlguTemplateBridge(
     debounceTimer = setTimeout(applyUpdate, 200);
   };
 
+  installBelgeDetayNetworkListener();
+
   // İlk açılışta şablonu uygula
   applyUpdate();
+
+  const onBelgeDetayLoaded = () => {
+    if (destroyed) return;
+    scheduleUpdate();
+  };
+  win?.addEventListener?.('oldstyle:olgu-belge-detay', onBelgeDetayLoaded);
 
   // Çift yönlü Ek İçerik senkronizasyonu (editor1 satır içi <-> editor2)
   const syncToEkInstance = (html: string) => {
@@ -927,12 +1019,12 @@ export function attachOlguTemplateBridge(
     editor.setLockedTemplate(spec);
 
     if (
-      extracted.needsBirimFetch &&
-      extracted.birimId &&
-      !hasFreshBirimCache(extracted.birimId) &&
+      latest.needsBirimFetch &&
+      latest.birimId &&
+      !hasFreshBirimCache(latest.birimId) &&
       typeof win?.jQuery?.ajax === 'function'
     ) {
-      fetchOlguBirimById(extracted.birimId).then((fetchedBirim) => {
+      fetchOlguBirimById(latest.birimId).then((fetchedBirim) => {
         if (!fetchedBirim || destroyed || editor.state === 'destroyed') return;
         scheduleUpdate();
       });
@@ -957,6 +1049,7 @@ export function attachOlguTemplateBridge(
       if (debounceTimer) clearTimeout(debounceTimer);
       if (ekPollTimer) clearInterval(ekPollTimer);
       editor.off?.('ekIcerikChange', syncToEkInstance);
+      win?.removeEventListener?.('oldstyle:olgu-belge-detay', onBelgeDetayLoaded);
       boundEkInstance?.removeListener?.('change', onExternalEkChange);
       boundEkInstance?.removeListener?.('dataReady', onExternalEkChange);
       boundEkInstance = null;

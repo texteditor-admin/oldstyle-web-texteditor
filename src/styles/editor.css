@@ -1710,11 +1710,13 @@
 .rye-editable.rye-template-active .rye-page {
   padding-top: var(--rye-tpl-pad-top, 12mm);
   padding-right: var(--rye-tpl-pad-right, 15.12mm);
-  padding-bottom: var(--rye-tpl-pad-bottom, 40mm);
+  padding-bottom: var(--rye-tpl-pad-bottom, 38.8mm);
   padding-left: var(--rye-tpl-pad-left, 14.12mm);
   text-align: var(--rye-tpl-p-align, justify);
   line-height: var(--rye-tpl-line-height, 1.25);
   font-size: 12pt;
+  letter-spacing: -0.52px;
+  word-spacing: -0.25px;
 }
 
 .rye-editable.rye-template-active .rye-page > p,
@@ -1722,6 +1724,10 @@
   line-height: var(--rye-tpl-line-height, 1.25);
   text-indent: var(--rye-tpl-p-indent, 0);
   margin-bottom: var(--rye-tpl-para-spacing, 11px);
+}
+
+.rye-editable.rye-template-active .rye-page > p:empty::before {
+  content: "\00a0";
 }
 
 .rye-tpl-page-header {
@@ -1734,6 +1740,8 @@
   user-select: none;
   pointer-events: none;
   white-space: normal;
+  letter-spacing: normal;
+  word-spacing: normal;
 }
 
 .rye-tpl-page-footer {
@@ -1749,6 +1757,8 @@
   pointer-events: none;
   line-height: 1.22;
   white-space: normal;
+  letter-spacing: normal;
+  word-spacing: normal;
 }
 
 .rye-tpl-top-block,
@@ -1762,8 +1772,15 @@
 }
 
 .rye-tpl-top-block {
-  padding-top: 8px;
-  padding-bottom: 12px;
+  padding-top: 6px;
+  padding-bottom: 0;
+  letter-spacing: -0.45px;
+  word-spacing: normal;
+}
+
+.rye-tpl-bottom-block {
+  letter-spacing: normal;
+  word-spacing: normal;
 }
 
 .rye-tpl-top-block:hover,

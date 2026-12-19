@@ -87,7 +87,7 @@ export interface OlguTemplatePreset {
 
 const DEFAULT_OLGU_OPTIONS: LockedTemplateOptions = {
   marginTopMm: 5,
-  marginBottomMm: 8,
+  marginBottomMm: 6.8,
   marginLeftMm: 14.12,
   marginRightMm: 15.12,
   headerHeightMm: 7,
@@ -218,7 +218,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 2em;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -248,7 +248,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
     name: 'Olur Yazısı',
     options: {
       ...DEFAULT_OLGU_OPTIONS,
-      bodyTextIndent: '3em',
+      bodyTextIndent: '0',
       bodyTextAlign: 'justify'
     },
     headerTemplate: STANDARD_OLGU_HEADER,
@@ -327,7 +327,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 2em;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -344,7 +344,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="text-align:center; display: inline-block; min-width: 25%; white-space: pre-line;">{{Belge.ArzMetinleri[1]}}</div>
 </div>
 
-<div style="margin-bottom: 1em;text-align:center;">OLUR</div>
+<div style="margin-bottom: 1.2em;text-align:center;">OLUR</div>
 
 <div style="text-align:center; white-space: nowrap;">{{Belge.OlurMetni}}</div>
 </div>`
@@ -355,7 +355,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
     name: 'Müdürlük Olur Yazısı',
     options: {
       ...DEFAULT_OLGU_OPTIONS,
-      bodyTextIndent: '3em',
+      bodyTextIndent: '0',
       bodyTextAlign: 'justify'
     },
     headerTemplate: STANDARD_OLGU_HEADER,
@@ -434,7 +434,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 2em;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -443,7 +443,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="text-align:center; display: inline-block; min-width: 25%; white-space: pre-line;">{{Belge.ArzMetinleri[0]}}</div>
 </div>
 
-<div style="margin-bottom: 1em;text-align:center;">OLUR</div>
+<div style="margin-bottom: 1.2em;text-align:center;">OLUR</div>
 
 <div data-invisible="{{Belge.ElektronikImzaliMi}}" style="text-align:center;">İmza</div>
 
@@ -458,7 +458,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
     name: 'İlgili Makama',
     options: {
       ...DEFAULT_OLGU_OPTIONS,
-      bodyTextIndent: '3em',
+      bodyTextIndent: '0',
       bodyTextAlign: 'justify'
     },
     headerTemplate: STANDARD_OLGU_HEADER,
