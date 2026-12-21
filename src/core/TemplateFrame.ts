@@ -218,7 +218,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 2em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1.2em;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -327,7 +327,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 2em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1.2em;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -434,7 +434,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 2em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1.2em;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 

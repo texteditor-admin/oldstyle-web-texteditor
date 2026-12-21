@@ -364,12 +364,31 @@ export class PaginationManager {
     }
     const temp = document.createElement('div');
     temp.innerHTML = bottomHtml;
-    const rawChildren = Array.from(temp.children).filter((el) => {
+    let rawChildren = Array.from(temp.children).filter((el) => {
       const txt = (el.textContent || '').replace(/[\u00A0\s]/g, '');
       const hasMedia = Boolean(el.querySelector('img, table, hr, svg'));
       const isEkSlot = el.getAttribute('data-rye-ek-icerik-slot') === 'true' || Boolean(el.querySelector('[data-rye-ek-icerik-slot="true"]'));
       return txt.length > 0 || hasMedia || isEkSlot;
     }) as HTMLElement[];
+
+    // Özel sunucu şablonları İmza/Ek/Olur bloklarını tek bir sarmalayıcı <div> içine koyduysa bağımsız akış için aç
+    if (
+      rawChildren.length === 1 &&
+      rawChildren[0].tagName === 'DIV' &&
+      rawChildren[0].getAttribute('data-rye-ek-icerik-slot') !== 'true' &&
+      !/display\s*:\s*flex/i.test(rawChildren[0].getAttribute('style') || '') &&
+      !/page-break-inside\s*:\s*avoid/i.test(rawChildren[0].getAttribute('style') || '')
+    ) {
+      const innerKids = Array.from(rawChildren[0].children).filter((el) => {
+        const txt = (el.textContent || '').replace(/[\u00A0\s]/g, '');
+        const hasMedia = Boolean(el.querySelector('img, table, hr, svg'));
+        const isEkSlot = el.getAttribute('data-rye-ek-icerik-slot') === 'true' || Boolean(el.querySelector('[data-rye-ek-icerik-slot="true"]'));
+        return txt.length > 0 || hasMedia || isEkSlot;
+      }) as HTMLElement[];
+      if (innerKids.length > 1) {
+        rawChildren = innerKids;
+      }
+    }
 
     const sections: { label: string; html: string; editableSlot?: 'ekIcerik' }[] = [];
     for (let idx = 0; idx < rawChildren.length; idx++) {
@@ -1775,6 +1794,26 @@ export class PaginationManager {
   }
 
   /**
+   * Editörün iç HiQPdf kalibrasyon stillerinin (letter-spacing: -0.52px / word-spacing: -0.25px)
+   * kopyala-yapıştır veya tarayıcı serileştirmesiyle belge HTML'ine sızmasını temizler.
+   */
+  private stripCalibrationInlineStyles(root: HTMLElement): void {
+    root.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
+      const ls = (el.style.letterSpacing || '').trim().toLowerCase();
+      if (ls === '-0.52px' || ls === '-0.45px' || ls === '-0.51px' || ls === '-0.55px') {
+        el.style.removeProperty('letter-spacing');
+      }
+      const ws = (el.style.wordSpacing || '').trim().toLowerCase();
+      if (ws === '-0.25px' || ws === '-0.2px' || ws === '-0.35px') {
+        el.style.removeProperty('word-spacing');
+      }
+      if (!el.getAttribute('style')?.trim()) {
+        el.removeAttribute('style');
+      }
+    });
+  }
+
+  /**
    * Tüm sayfalardaki saf kullanıcı HTML içeriğini alır (kilitli şablonları, sayfa rozetlerini temizler)
    */
   getData(): string {
@@ -1839,6 +1878,7 @@ export class PaginationManager {
       hasContent = true;
     });
 
+    this.stripCalibrationInlineStyles(result);
     return result.innerHTML.trim();
   }
 
@@ -1932,6 +1972,7 @@ export class PaginationManager {
     // 3. Tek parça HTML (sayfa sonu içermeyen standart metin)
     const page1 = this.createNewPage(1);
     page1.innerHTML = cleanHtml;
+    this.stripCalibrationInlineStyles(page1);
     this.editable.appendChild(page1);
     this.repaginate();
   }

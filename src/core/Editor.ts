@@ -1013,7 +1013,8 @@ export class ResmiYaziEditor extends Emitter {
       'position', 'top', 'left', 'right', 'bottom', 'z-index',
       'min-height', 'max-height', 'overflow', 'overflow-x', 'overflow-y',
       'page-break-before', 'page-break-after', 'break-before', 'break-after',
-      'transform', 'column-count', 'columns', '--animation-duration'
+      'transform', 'column-count', 'columns', '--animation-duration',
+      'letter-spacing', 'word-spacing'
     ];
 
     root.querySelectorAll<HTMLElement>('*').forEach((el) => {
