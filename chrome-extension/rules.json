@@ -1,5 +1,16 @@
 [
   {
+    "id": 10,
+    "priority": 10,
+    "action": {
+      "type": "allow"
+    },
+    "condition": {
+      "urlFilter": "oldstyle_orig=1",
+      "resourceTypes": ["script", "xmlhttprequest"]
+    }
+  },
+  {
     "id": 1,
     "priority": 1,
     "action": {

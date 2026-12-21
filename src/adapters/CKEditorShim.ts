@@ -66,7 +66,7 @@ export class CKEditorInstanceShim {
     }
     this.initialData = initialContent;
 
-    const globalCfg = CKEDITOR_SHIM.config || {};
+    const globalCfg = ((typeof window !== 'undefined' && (window as any).CKEDITOR?.config) || CKEDITOR_SHIM.config || {});
     const rawFontSize = userConfig.fontSize || globalCfg.fontSize_defaultLabel || '12pt';
     const normalizedFontSize = /^\d+(\.\d+)?$/.test(String(rawFontSize).trim())
       ? `${String(rawFontSize).trim()}pt`
@@ -617,7 +617,8 @@ export function registerJQueryAdapter($: any): void {
     }
 
     return this.each(function (this: HTMLElement) {
-      const editor = CKEDITOR_SHIM.replace(this, options);
+      const activeCK = (window as any).CKEDITOR || CKEDITOR_SHIM;
+      const editor = activeCK.replace(this, options);
       if ($.fn && typeof $(this).data === 'function') {
         $(this).data('ckeditorInstance', editor);
       }
@@ -638,28 +639,31 @@ export function registerJQueryAdapter($: any): void {
     const el = this[0];
     if (!el) return undefined;
     const id = el.id || el.getAttribute('name');
-    if (id && CKEDITOR_SHIM.instances[id]) {
-      return CKEDITOR_SHIM.instances[id];
+    const activeCK = (window as any).CKEDITOR || CKEDITOR_SHIM;
+    if (id && activeCK.instances && activeCK.instances[id]) {
+      return activeCK.instances[id];
     }
     return typeof $(el).data === 'function' ? $(el).data('ckeditorInstance') : undefined;
   };
 
-  // $.valHooks for textarea (Metronic / EBYS form val() erişimi için)
+  // $.valHooks for textarea (Metronic / EBYS form val() erişimi için — yalnızca OldStyle örneklerinde aktif)
   if ($.valHooks) {
     const origTextareaHook = $.valHooks.textarea;
     $.valHooks.textarea = {
       get: function (elem: HTMLElement) {
         const id = elem.id || elem.getAttribute('name');
-        const editor = id ? CKEDITOR_SHIM.instances[id] : null;
-        if (editor && editor.status !== 'destroyed') {
+        const activeCK = (window as any).CKEDITOR || CKEDITOR_SHIM;
+        const editor = id && activeCK.instances ? activeCK.instances[id] : null;
+        if (editor instanceof CKEditorInstanceShim && editor.status !== 'destroyed') {
           return editor.getData();
         }
         return origTextareaHook?.get ? origTextareaHook.get(elem) : (elem as HTMLTextAreaElement).value;
       },
       set: function (elem: HTMLElement, value: any) {
         const id = elem.id || elem.getAttribute('name');
-        const editor = id ? CKEDITOR_SHIM.instances[id] : null;
-        if (editor && editor.status !== 'destroyed') {
+        const activeCK = (window as any).CKEDITOR || CKEDITOR_SHIM;
+        const editor = id && activeCK.instances ? activeCK.instances[id] : null;
+        if (editor instanceof CKEditorInstanceShim && editor.status !== 'destroyed') {
           editor.setData(value != null ? String(value) : '');
         }
         if (origTextareaHook?.set) {
@@ -706,11 +710,193 @@ function attachBootstrapFocusGuard($?: any): void {
   }
 }
 
+const EBYS_DOC_EDITOR_IDS = new Set([
+  'editor1',
+  'editor2',
+  'editor1ebyspdf',
+  'editor2ebyspdf'
+]);
+
+function resolveEditorTargetName(elementOrId: string | HTMLElement): string {
+  if (typeof elementOrId === 'string') {
+    const el = document.getElementById(elementOrId) || document.querySelector<HTMLElement>(elementOrId);
+    if (el) return el.id || el.getAttribute('name') || elementOrId;
+    return elementOrId.replace(/^#/, '');
+  }
+  if (elementOrId && typeof elementOrId === 'object') {
+    return elementOrId.id || elementOrId.getAttribute?.('name') || '';
+  }
+  return '';
+}
+
+/**
+ * Olgu SPA içinde yalnızca EBYS modülündeki belge içerik editörlerinde
+ * (editor1, editor2, editor1ebyspdf, editor2ebyspdf) OldStyle Editör'ü aktif eder.
+ * YKS, CRM, Şablonlar ve diğer tüm modüllerde orijinal CKEditor 4 çalışır.
+ */
+function shouldUseOldStyleEditor(elementOrId: string | HTMLElement): boolean {
+  if (typeof window === 'undefined') return true;
+  const win = window as any;
+  const hash = String(window.location?.hash || '').toLowerCase();
+  const isOlguSpa = Boolean(win.olgu || /#\/?modules\//i.test(hash));
+
+  // Olgu dışındaki bağımsız sayfalarda (demo, test vb.) her zaman OldStyle aktif
+  if (!isOlguSpa) return true;
+
+  // Olgu içinde sadece EBYS modül rotasında (#/modules/ebys/...) aktif
+  const isEbysRoute = /\/modules\/ebys(\/|$|\?)/i.test(hash) || /^#\/?ebys(\/|$|\?)/i.test(hash);
+  if (!isEbysRoute) return false;
+
+  const name = resolveEditorTargetName(elementOrId);
+  return EBYS_DOC_EDITOR_IDS.has(name);
+}
+
+function detectOriginalCKEditorUrl(): string | null {
+  if (typeof document === 'undefined') return null;
+  const ckRegex = /\/plugins\/ckeditor[^/]*\/ckeditor\.js(\?.*)?$/i;
+  const curScript = document.currentScript as HTMLScriptElement | null;
+  if (curScript?.src && /^https?:\/\//i.test(curScript.src) && ckRegex.test(curScript.src)) {
+    return curScript.src;
+  }
+  const scripts = document.querySelectorAll<HTMLScriptElement>('script[src]');
+  for (let i = scripts.length - 1; i >= 0; i--) {
+    const src = scripts[i].src;
+    if (src && /^https?:\/\//i.test(src) && ckRegex.test(src)) {
+      return src;
+    }
+  }
+  return null;
+}
+
+function loadAndPatchOriginalCKEditor(): any | null {
+  if (typeof window === 'undefined' || typeof XMLHttpRequest === 'undefined') return null;
+  const origUrl = detectOriginalCKEditorUrl();
+  if (!origUrl) return null;
+
+  const win = window as any;
+  const sep = origUrl.indexOf('?') === -1 ? '?' : '&';
+  const bypassUrl = `${origUrl}${sep}oldstyle_orig=1`;
+  const origBasePath = origUrl.replace(/[^/]*(\?.*)?$/, '');
+
+  try {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', bypassUrl, false);
+    xhr.send(null);
+    if (xhr.status < 200 || xhr.status >= 300 || !xhr.responseText || xhr.responseText.length < 1000) {
+      return null;
+    }
+
+    const prevBasePath = win.CKEDITOR_BASEPATH;
+    try {
+      win.CKEDITOR_BASEPATH = origBasePath;
+      delete win.CKEDITOR;
+      (0, eval)(xhr.responseText);
+    } finally {
+      if (prevBasePath === undefined) {
+        delete win.CKEDITOR_BASEPATH;
+      } else {
+        win.CKEDITOR_BASEPATH = prevBasePath;
+      }
+    }
+
+    const nativeCK = win.CKEDITOR;
+    if (!nativeCK || typeof nativeCK.replace !== 'function') {
+      return null;
+    }
+
+    const origReplace = nativeCK.replace.bind(nativeCK);
+    const origInline = typeof nativeCK.inline === 'function' ? nativeCK.inline.bind(nativeCK) : origReplace;
+    const origAppendTo = typeof nativeCK.appendTo === 'function' ? nativeCK.appendTo.bind(nativeCK) : null;
+    const origRemove = typeof nativeCK.remove === 'function' ? nativeCK.remove.bind(nativeCK) : null;
+
+    const mountOldStyleOnNative = (elementOrId: string | HTMLElement, config?: any): CKEditorInstanceShim => {
+      let el: HTMLElement | null = null;
+      if (typeof elementOrId === 'string') {
+        el = document.getElementById(elementOrId) || document.querySelector<HTMLElement>(elementOrId);
+      } else {
+        el = elementOrId;
+      }
+      if (!el) {
+        throw new Error(`[CKEDITOR.replace] Eleman bulunamadı: ${elementOrId}`);
+      }
+      const name = el.id || el.getAttribute('name') || `editor_${++instanceCounter}`;
+      if (nativeCK.instances && nativeCK.instances[name]) {
+        try {
+          nativeCK.instances[name].destroy(true);
+        } catch {}
+      }
+      const shim = new CKEditorInstanceShim(el, name, config);
+      nativeCK.instances[name] = shim;
+      nativeCK.currentInstance = shim;
+      if (typeof nativeCK.fire === 'function') {
+        try { nativeCK.fire('instanceCreated', { editor: shim }); } catch {}
+      }
+      setTimeout(() => {
+        shim.fire('instanceReady', { editor: shim });
+        if (typeof nativeCK.fire === 'function') {
+          try { nativeCK.fire('instanceReady', { editor: shim }); } catch {}
+        }
+      }, 0);
+      return shim;
+    };
+
+    nativeCK.replace = (elementOrId: string | HTMLElement, config?: any) => {
+      if (shouldUseOldStyleEditor(elementOrId)) {
+        return mountOldStyleOnNative(elementOrId, config);
+      }
+      return origReplace(elementOrId, config);
+    };
+
+    nativeCK.inline = (elementOrId: string | HTMLElement, config?: any) => {
+      if (shouldUseOldStyleEditor(elementOrId)) {
+        return mountOldStyleOnNative(elementOrId, config);
+      }
+      return origInline(elementOrId, config);
+    };
+
+    if (origAppendTo) {
+      nativeCK.appendTo = (target: string | HTMLElement, config?: any, data?: string) => {
+        if (shouldUseOldStyleEditor(target)) {
+          let parent: HTMLElement | null =
+            typeof target === 'string'
+              ? (document.getElementById(target) || document.querySelector<HTMLElement>(target))
+              : target;
+          if (!parent) throw new Error(`[CKEDITOR.appendTo] Hedef kapsayıcı bulunamadı: ${target}`);
+          const holder = document.createElement('div');
+          parent.appendChild(holder);
+          const mergedConfig = Object.assign({}, config, data !== undefined ? { initialData: data } : {});
+          return mountOldStyleOnNative(holder, mergedConfig);
+        }
+        return origAppendTo(target, config, data);
+      };
+    }
+
+    if (origRemove) {
+      nativeCK.remove = (instance: any) => {
+        if (instance instanceof CKEditorInstanceShim) {
+          instance.destroy();
+          if (nativeCK.instances) delete nativeCK.instances[instance.name];
+          return;
+        }
+        return origRemove(instance);
+      };
+    }
+
+    nativeCK.__OLDSTYLE_ROUTED__ = true;
+    return nativeCK;
+  } catch (err) {
+    console.warn('[OldStyle] Orijinal CKEditor 4 yüklenemedi, tam shim moduna geçiliyor:', err);
+    return null;
+  }
+}
+
 export function initCKEditorShim(): void {
   if (typeof window === 'undefined') return;
 
-  // window.CKEDITOR olarak tanımla
-  (window as any).CKEDITOR = CKEDITOR_SHIM;
+  // Olgu gibi mevcut bir CKEditor 4 sunucusunda orijinal CKEditor 4'ü yükleyip
+  // sadece EBYS belge editörlerini OldStyle'a yönlendir; YKS vb. modüllerde orijinal CKEditor çalışsın.
+  const routedNative = loadAndPatchOriginalCKEditor();
+  (window as any).CKEDITOR = routedNative || CKEDITOR_SHIM;
 
   // jQuery varsa adaptörü bağla
   const jq = (window as any).jQuery || (window as any).$;
@@ -727,7 +913,7 @@ export function initCKEditorShim(): void {
   const def = (window as any).define;
   if (!(window as any).__OLDSTYLE_SKIP_AMD_AUTO_DEFINE__ && typeof def === 'function' && def.amd) {
     try {
-      def('ckeditor-core', [], () => CKEDITOR_SHIM);
+      def('ckeditor-core', [], () => (window as any).CKEDITOR);
     } catch (e) {}
 
     try {
