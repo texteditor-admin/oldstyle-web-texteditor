@@ -81,7 +81,7 @@ export class StatusBar {
   private getEditablePlainText(): string {
     const pages = this.editable.querySelectorAll('.rye-page');
     if (pages.length === 0) {
-      return this.editable.innerText || this.editable.textContent || '';
+      return this.editable.textContent || '';
     }
     const parts: string[] = [];
     pages.forEach((page) => {
@@ -93,7 +93,7 @@ export class StatusBar {
         ) {
           return;
         }
-        parts.push((child as HTMLElement).innerText || child.textContent || '');
+        parts.push(child.textContent || '');
       });
     });
     return parts.join(' ');

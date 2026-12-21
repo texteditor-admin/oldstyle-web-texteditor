@@ -62,6 +62,8 @@ export class ResmiYaziEditor extends Emitter {
   private pagination!: PaginationManager;
   private resizeObserver: ResizeObserver | null = null;
   private lastObservedWidth: number = 0;
+  private uiSyncRafId: number | null = null;
+  private dataSyncTimer: any = null;
 
   private config: EditorConfig;
 
@@ -142,7 +144,7 @@ export class ResmiYaziEditor extends Emitter {
     this.history = new HistoryManager(
       this.editable,
       () => {
-        this.onContentChange();
+        this.onContentChange(true);
         if (this.isThumbnailsOpen) {
           this.updateThumbnails();
         }
@@ -162,8 +164,7 @@ export class ResmiYaziEditor extends Emitter {
         this.setData(html);
       },
       onStateChange: () => {
-        this.toolbar?.updateState();
-        this.statusBar?.update();
+        this.scheduleUiSync();
       },
       onAfterCommand: () => {
         const selNode = window.getSelection()?.anchorNode;
@@ -175,12 +176,11 @@ export class ResmiYaziEditor extends Emitter {
           ekEditable.setAttribute('data-rye-ek-dirty', '1');
           this.fire('ekIcerikChange', ekEditable.innerHTML);
           this.pagination.scheduleRepaginate();
-          this.toolbar?.updateState();
-          this.statusBar?.update();
+          this.scheduleUiSync();
           return;
         }
-        this.onContentChange();
-        this.toolbar?.updateState();
+        this.onContentChange(true);
+        this.scheduleUiSync();
       }
     });
 
@@ -297,21 +297,65 @@ export class ResmiYaziEditor extends Emitter {
         return;
       }
 
+      const inputType = (e as InputEvent).inputType || '';
+      const isStructuralInput =
+        inputType.startsWith('insertFrom') ||
+        inputType.startsWith('deleteBy') ||
+        inputType === 'insertParagraph' ||
+        inputType === 'historyUndo' ||
+        inputType === 'historyRedo';
+
       this.history.record();
-      this.onContentChange();
+      this.onContentChange(isStructuralInput);
     });
 
-    // Selection changes
+    // Sayfalar arası seçim silme / kesme / yapıştırma koruması
+    this.editable.addEventListener('beforeinput', (e: InputEvent) => {
+      if (this.isReadOnly) return;
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+      const range = sel.getRangeAt(0);
+      if (!this.editable.contains(range.commonAncestorContainer)) return;
+
+      const anchorEl = sel.anchorNode?.nodeType === Node.ELEMENT_NODE
+        ? (sel.anchorNode as HTMLElement)
+        : sel.anchorNode?.parentElement;
+      if (anchorEl?.closest('[data-rye-ek-icerik-editable="true"]')) return;
+
+      if (!this.needsCustomSelectionDelete(range)) return;
+
+      const it = e.inputType || '';
+      if (it.startsWith('delete')) {
+        e.preventDefault();
+        this.deleteEditableRange(range);
+        this.history.record(true);
+        this.onContentChange(true);
+      } else if (it === 'insertText' || it === 'insertCompositionText' || it === 'insertParagraph' || it === 'insertLineBreak') {
+        // Seçimi sayfa/altbilgi yapısını bozmadan temizle, ardından tarayıcı karakteri temiz imlece yazsın
+        this.deleteEditableRange(range);
+      }
+    });
+
+    // Güvenli Kopyala / Kes / Yapıştır
+    this.editable.addEventListener('copy', (e: ClipboardEvent) => {
+      this.handleCopyOrCut(e, false);
+    });
+    this.editable.addEventListener('cut', (e: ClipboardEvent) => {
+      this.handleCopyOrCut(e, true);
+    });
+    this.editable.addEventListener('paste', (e: ClipboardEvent) => {
+      this.handlePaste(e);
+    });
+
+    // Selection changes (rAF ile birleştirilerek tuş başına çoklu layout zorlaması önlenir)
     this.editable.addEventListener('keyup', () => {
       this.selection.save();
-      this.toolbar.updateState();
-      this.statusBar?.update();
+      this.scheduleUiSync();
     });
 
     this.editable.addEventListener('mouseup', () => {
       this.selection.save();
-      this.toolbar.updateState();
-      this.statusBar?.update();
+      this.scheduleUiSync();
     });
 
     document.addEventListener('selectionchange', () => {
@@ -319,8 +363,7 @@ export class ResmiYaziEditor extends Emitter {
       if (!sel || sel.rangeCount === 0) return;
       if (this.editable.contains(sel.anchorNode)) {
         this.selection.save();
-        this.toolbar.updateState();
-        this.statusBar?.update();
+        this.scheduleUiSync();
       }
     });
 
@@ -430,6 +473,22 @@ export class ResmiYaziEditor extends Emitter {
           return true;
         }
       } else {
+        if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+          const range = sel.getRangeAt(0);
+          if (this.editable.contains(range.commonAncestorContainer) && this.needsCustomSelectionDelete(range)) {
+            if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+              e.preventDefault();
+              this.deleteEditableRange(range);
+              this.history.record(true);
+              this.onContentChange(true);
+              return true;
+            }
+            if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key.length === 1 || e.key === 'Enter')) {
+              this.deleteEditableRange(range);
+            }
+          }
+        }
+
         if ((e.key === 'Backspace' || e.key === 'Delete') && !e.ctrlKey && !e.metaKey && !e.altKey) {
           if (sel && sel.rangeCount > 0 && sel.isCollapsed) {
             const editableNodes = this.getAllEditableNodes();
@@ -736,17 +795,637 @@ export class ResmiYaziEditor extends Emitter {
     }
   }
 
-  private onContentChange(): void {
-    if (this.pagination) {
-      this.pagination.repaginate();
+  private scheduleUiSync(): void {
+    if (this.uiSyncRafId !== null || typeof window === 'undefined') return;
+    const raf = window.requestAnimationFrame || ((cb: FrameRequestCallback) => window.setTimeout(cb, 16));
+    this.uiSyncRafId = raf(() => {
+      this.uiSyncRafId = null;
+      if (this.state === 'destroyed') return;
+      this.toolbar?.updateState();
+      this.statusBar?.update();
+    });
+  }
+
+  private flushDataSync(): void {
+    if (this.dataSyncTimer) {
+      clearTimeout(this.dataSyncTimer);
+      this.dataSyncTimer = null;
+    }
+    if (this.state === 'destroyed') return;
+    const currentData = this.getData();
+    if (this.targetElement instanceof HTMLTextAreaElement) {
+      this.targetElement.value = currentData;
+    }
+    this.fire('change:data', currentData);
+  }
+
+  private getPageOfNode(node: Node | null): HTMLElement | null {
+    if (!node) return null;
+    const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+    return el?.closest<HTMLElement>('.rye-page') || null;
+  }
+
+  private needsCustomSelectionDelete(range: Range): boolean {
+    if (range.collapsed) return false;
+    if (range.commonAncestorContainer === this.editable) return true;
+    if (
+      (range.startContainer.nodeType === Node.ELEMENT_NODE && (range.startContainer as HTMLElement).classList.contains('rye-page')) ||
+      (range.endContainer.nodeType === Node.ELEMENT_NODE && (range.endContainer as HTMLElement).classList.contains('rye-page'))
+    ) {
+      return true;
+    }
+    const startPage = this.getPageOfNode(range.startContainer);
+    const endPage = this.getPageOfNode(range.endContainer);
+    if (startPage && endPage && startPage !== endPage) return true;
+
+    const lockedEls = this.editable.querySelectorAll('[data-rye-locked="true"], .rye-page-footer-badge');
+    for (let i = 0; i < lockedEls.length; i++) {
+      try {
+        if (range.intersectsNode(lockedEls[i])) return true;
+      } catch {}
+    }
+    return false;
+  }
+
+  private isMergeableTextBlock(el: HTMLElement): boolean {
+    return ['P', 'DIV', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(el.tagName);
+  }
+
+  private deleteEditableRange(range: Range): void {
+    const allBlocks = this.getAllEditableNodes();
+    if (allBlocks.length === 0) return;
+
+    let startIdx = -1;
+    let endIdx = -1;
+    for (let i = 0; i < allBlocks.length; i++) {
+      const blk = allBlocks[i];
+      let hit = blk.contains(range.startContainer) || blk.contains(range.endContainer);
+      if (!hit) {
+        try {
+          hit = range.intersectsNode(blk);
+        } catch {}
+      }
+      if (hit) {
+        if (startIdx === -1) startIdx = i;
+        endIdx = i;
+      }
     }
 
-    const editableText = this.getAllEditableNodes()
-      .map(n => n.innerText || n.textContent || '')
-      .join('')
-      .trim();
-    const fallbackText = (this.editable.innerText || this.editable.textContent || '').trim();
-    const isEmpty = this.editable.querySelector('.rye-page') ? editableText === '' : fallbackText === '';
+    if (startIdx === -1 || endIdx === -1) return;
+
+    const sel = window.getSelection();
+
+    if (startIdx === endIdx) {
+      const blk = allBlocks[startIdx];
+      try {
+        const sub = document.createRange();
+        if (blk.contains(range.startContainer)) {
+          sub.setStart(range.startContainer, range.startOffset);
+        } else {
+          sub.setStart(blk, 0);
+        }
+        if (blk.contains(range.endContainer)) {
+          sub.setEnd(range.endContainer, range.endOffset);
+        } else {
+          sub.setEnd(blk, blk.childNodes.length);
+        }
+        sub.deleteContents();
+        if (!(blk.textContent || '') && !blk.querySelector('img, table, br')) {
+          blk.innerHTML = '<br>';
+          sub.setStart(blk, 0);
+        }
+        sub.collapse(true);
+        sel?.removeAllRanges();
+        sel?.addRange(sub);
+      } catch {}
+      return;
+    }
+
+    let startBlk = allBlocks[startIdx];
+    const endBlk = allBlocks[endIdx];
+
+    // 1. startBlk'un seçili son kısmını sil
+    try {
+      const rStart = document.createRange();
+      if (startBlk.contains(range.startContainer)) {
+        rStart.setStart(range.startContainer, range.startOffset);
+      } else {
+        rStart.setStart(startBlk, 0);
+      }
+      rStart.setEnd(startBlk, startBlk.childNodes.length);
+      rStart.deleteContents();
+    } catch {}
+
+    // 2. endBlk'un seçili baş kısmını sil
+    try {
+      const rEnd = document.createRange();
+      rEnd.setStart(endBlk, 0);
+      if (endBlk.contains(range.endContainer)) {
+        rEnd.setEnd(range.endContainer, range.endOffset);
+      } else {
+        rEnd.setEnd(endBlk, endBlk.childNodes.length);
+      }
+      rEnd.deleteContents();
+    } catch {}
+
+    // 3. Aradaki tüm düzenlenebilir blokları kaldır (.rye-page ve kilitli şablonlara dokunmadan!)
+    for (let k = startIdx + 1; k < endIdx; k++) {
+      allBlocks[k].remove();
+    }
+
+    if (!(startBlk.textContent || '') && !startBlk.querySelector('img, table')) {
+      startBlk.innerHTML = '';
+    }
+
+    if (!this.isMergeableTextBlock(startBlk) && !(startBlk.textContent || '').trim() && !startBlk.querySelector('img')) {
+      const replacement = document.createElement('p');
+      startBlk.parentElement?.replaceChild(replacement, startBlk);
+      startBlk = replacement;
+    }
+
+    const joinChildIndex = startBlk.childNodes.length;
+    const endHasRemaining = Boolean((endBlk.textContent || '').length > 0 || endBlk.querySelector('img, table'));
+
+    if (endHasRemaining && this.isMergeableTextBlock(startBlk) && this.isMergeableTextBlock(endBlk)) {
+      while (endBlk.firstChild) {
+        startBlk.appendChild(endBlk.firstChild);
+      }
+      endBlk.remove();
+    } else if (!endHasRemaining) {
+      endBlk.remove();
+    }
+
+    let caretOffset = Math.min(joinChildIndex, startBlk.childNodes.length);
+    if (!(startBlk.textContent || '') && !startBlk.querySelector('img, table, br')) {
+      startBlk.innerHTML = '<br>';
+      caretOffset = 0;
+    }
+
+    if (sel && startBlk.isConnected) {
+      try {
+        const caretRange = document.createRange();
+        caretRange.setStart(startBlk, caretOffset);
+        caretRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(caretRange);
+      } catch {}
+    }
+  }
+
+  private sanitizeClipboardContainer(root: HTMLElement): void {
+    root.querySelectorAll(
+      'script, style, meta, link, title, head, noscript, iframe, object, embed, ' +
+      '[data-rye-locked="true"], .rye-page-footer-badge, .rye-tpl-page-footer, .rye-tpl-page-header, .rye-tpl-top-block, .rye-tpl-bottom-block'
+    ).forEach(el => el.remove());
+
+    // .rye-page veya dış sayfa sarmalayıcılarını soy
+    const unwrapSelector = '.rye-container, .rye-main-area, .rye-scroll-area, .rye-editable, .rye-page, body, html, main, section, article, header, footer, aside';
+    let wrapper = root.querySelector<HTMLElement>(unwrapSelector);
+    let guard = 0;
+    while (wrapper && guard < 100) {
+      guard++;
+      const parent = wrapper.parentNode;
+      if (!parent) break;
+      while (wrapper.firstChild) {
+        parent.insertBefore(wrapper.firstChild, wrapper);
+      }
+      parent.removeChild(wrapper);
+      wrapper = root.querySelector<HTMLElement>(unwrapSelector);
+    }
+
+    // Bölünmüş paragrafları (data-rye-split-cont) orijinal tek paragrafına geri birleştir
+    Array.from(root.children).forEach((child) => {
+      const el = child as HTMLElement;
+      if (el.getAttribute('data-rye-split-cont') === 'true') {
+        const prev = el.previousElementSibling as HTMLElement | null;
+        if (prev && this.isMergeableTextBlock(prev)) {
+          while (el.firstChild) {
+            prev.appendChild(el.firstChild);
+          }
+          el.remove();
+          return;
+        }
+      }
+    });
+
+    // Düzeni/sayfalamayı bozabilecek sabit yükseklik, pozisyon ve sayfa kırma stillerini temizle
+    const dangerousProps = [
+      'position', 'top', 'left', 'right', 'bottom', 'z-index',
+      'min-height', 'max-height', 'overflow', 'overflow-x', 'overflow-y',
+      'page-break-before', 'page-break-after', 'break-before', 'break-after',
+      'transform', 'column-count', 'columns', '--animation-duration'
+    ];
+
+    root.querySelectorAll<HTMLElement>('*').forEach((el) => {
+      el.removeAttribute('id');
+      el.removeAttribute('contenteditable');
+      el.removeAttribute('data-rye-split-cont');
+      el.removeAttribute('data-rye-split-space');
+      el.removeAttribute('data-rye-split-src');
+      el.removeAttribute('data-rye-split-id');
+      el.removeAttribute('data-rye-split-of');
+      el.removeAttribute('data-rye-split-table');
+      el.removeAttribute('data-path-to-node');
+      el.removeAttribute('data-index-in-node');
+
+      if (el.classList.contains('rye-page')) {
+        el.classList.remove('rye-page');
+      }
+
+      if (el.getAttribute('style')) {
+        dangerousProps.forEach((prop) => el.style.removeProperty(prop));
+        const tag = el.tagName;
+        if (tag !== 'IMG' && tag !== 'TABLE' && tag !== 'TD' && tag !== 'TH' && tag !== 'COL') {
+          el.style.removeProperty('width');
+          el.style.removeProperty('min-width');
+          el.style.removeProperty('max-width');
+        }
+        if (tag !== 'IMG' && tag !== 'TR' && tag !== 'TD' && tag !== 'TH') {
+          el.style.removeProperty('height');
+        }
+        if (!el.getAttribute('style')?.trim()) {
+          el.removeAttribute('style');
+        }
+      }
+    });
+  }
+
+  private handleCopyOrCut(e: ClipboardEvent, isCut: boolean): void {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0);
+    if (!this.editable.contains(range.commonAncestorContainer)) return;
+
+    const anchorEl = sel.anchorNode?.nodeType === Node.ELEMENT_NODE
+      ? (sel.anchorNode as HTMLElement)
+      : sel.anchorNode?.parentElement;
+    if (anchorEl?.closest('[data-rye-ek-icerik-editable="true"]')) return;
+
+    const touchesSplit = Boolean(
+      (anchorEl?.closest('[data-rye-split-cont="true"], [data-rye-split-src="true"]')) ||
+      this.needsCustomSelectionDelete(range)
+    );
+    if (!touchesSplit) {
+      if (isCut) {
+        setTimeout(() => {
+          this.history.record(true);
+          this.onContentChange(true);
+        }, 0);
+      }
+      return;
+    }
+
+    if (!e.clipboardData) return;
+    e.preventDefault();
+
+    const temp = document.createElement('div');
+    temp.appendChild(range.cloneContents());
+    this.sanitizeClipboardContainer(temp);
+
+    const htmlOut = temp.innerHTML.trim();
+    const blockParts: string[] = [];
+    if (temp.children.length > 0) {
+      Array.from(temp.childNodes).forEach((n) => {
+        const txt = (n.textContent || '');
+        if (txt) blockParts.push(txt);
+      });
+    } else {
+      blockParts.push(temp.textContent || '');
+    }
+    const plainOut = blockParts.join('\n');
+
+    e.clipboardData.setData('text/html', htmlOut);
+    e.clipboardData.setData('text/plain', plainOut);
+
+    if (isCut && !this.isReadOnly) {
+      if (this.needsCustomSelectionDelete(range)) {
+        this.deleteEditableRange(range);
+      } else {
+        range.deleteContents();
+      }
+      this.history.record(true);
+      this.onContentChange(true);
+    }
+  }
+
+  private buildCleanPasteNodes(rawHtml: string, rawText: string): Node[] {
+    if (rawHtml && rawHtml.trim()) {
+      const parser = typeof DOMParser !== 'undefined' ? new DOMParser() : null;
+      const doc = parser ? parser.parseFromString(rawHtml, 'text/html') : null;
+      const holder = document.createElement('div');
+      if (doc && doc.body) {
+        holder.innerHTML = doc.body.innerHTML;
+      } else {
+        holder.innerHTML = rawHtml;
+      }
+      this.sanitizeClipboardContainer(holder);
+      const nodes = Array.from(holder.childNodes).filter((n) => {
+        if (n.nodeType === Node.COMMENT_NODE) return false;
+        if (n.nodeType === Node.TEXT_NODE) {
+          // Bloklar arası saf satır sonu girinti boşluklarını ele
+          if (/^[\r\n]+$/.test(n.nodeValue || '')) return false;
+        }
+        return true;
+      });
+      if (nodes.length > 0) {
+        return nodes;
+      }
+    }
+
+    if (!rawText) return [];
+    const lines = rawText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    if (lines.length === 1) {
+      return [document.createTextNode(lines[0])];
+    }
+    return lines.map((line) => {
+      const p = document.createElement('p');
+      if (line.length === 0) {
+        p.innerHTML = '<br>';
+      } else {
+        p.textContent = line;
+      }
+      return p;
+    });
+  }
+
+  private handlePaste(e: ClipboardEvent): void {
+    if (this.isReadOnly) return;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return;
+
+    const range = sel.getRangeAt(0);
+    if (!this.editable.contains(range.commonAncestorContainer)) return;
+
+    const anchorEl = sel.anchorNode?.nodeType === Node.ELEMENT_NODE
+      ? (sel.anchorNode as HTMLElement)
+      : sel.anchorNode?.parentElement;
+
+    const ekEditable = anchorEl?.closest<HTMLElement>('[data-rye-ek-icerik-editable="true"]') || null;
+    if (anchorEl?.closest('[data-rye-locked="true"]') && !ekEditable) {
+      e.preventDefault();
+      return;
+    }
+
+    const rawHtml = e.clipboardData?.getData('text/html') || '';
+    const rawText = e.clipboardData?.getData('text/plain') || '';
+    if (!rawHtml && !rawText) return;
+
+    e.preventDefault();
+
+    const pastedNodes = this.buildCleanPasteNodes(rawHtml, rawText);
+    if (pastedNodes.length === 0) return;
+
+    // Ek İçerik kutusu içine yapıştırma
+    if (ekEditable) {
+      if (!range.collapsed) {
+        range.deleteContents();
+      }
+      const frag = document.createDocumentFragment();
+      let lastInserted: Node | null = null;
+      pastedNodes.forEach((n) => {
+        lastInserted = n;
+        frag.appendChild(n);
+      });
+      range.insertNode(frag);
+      if (lastInserted && lastInserted.parentNode) {
+        const afterR = document.createRange();
+        afterR.setStartAfter(lastInserted);
+        afterR.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(afterR);
+      }
+      ekEditable.setAttribute('data-rye-ek-dirty', '1');
+      this.fire('ekIcerikChange', ekEditable.innerHTML);
+      this.pagination.scheduleRepaginate();
+      return;
+    }
+
+    // 1. Önce aktif seçimi sayfa yapısını bozmadan temizle
+    if (!range.collapsed) {
+      if (this.needsCustomSelectionDelete(range)) {
+        this.deleteEditableRange(range);
+      } else {
+        range.deleteContents();
+      }
+    }
+
+    this.pagination.ensurePageStructure();
+    if (sel.rangeCount === 0) return;
+    const caretRange = sel.getRangeAt(0);
+
+    let curPage = this.getPageOfNode(caretRange.startContainer);
+    if (!curPage) {
+      curPage = this.editable.querySelector<HTMLElement>(':scope > .rye-page');
+    }
+    if (!curPage) return;
+
+    // Tablo hücresi veya liste öğesi içindeyse doğrudan hücre/öğe içine ekle
+    const startEl = caretRange.startContainer.nodeType === Node.ELEMENT_NODE
+      ? (caretRange.startContainer as HTMLElement)
+      : caretRange.startContainer.parentElement;
+    const cellOrLi = startEl?.closest('td, th, li');
+    if (cellOrLi && curPage.contains(cellOrLi)) {
+      const frag = document.createDocumentFragment();
+      let lastNode: Node | null = null;
+      pastedNodes.forEach((n) => {
+        lastNode = n;
+        frag.appendChild(n);
+      });
+      caretRange.insertNode(frag);
+      if (lastNode && lastNode.parentNode) {
+        const r = document.createRange();
+        r.setStartAfter(lastNode);
+        r.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+      this.history.record(true);
+      this.onContentChange(true);
+      return;
+    }
+
+    // Mevcut sayfa-seviyesi düzenlenebilir bloğu bul
+    let curBlock: HTMLElement | null = startEl || null;
+    while (curBlock && curBlock.parentElement !== curPage && curBlock !== this.editable) {
+      curBlock = curBlock.parentElement;
+    }
+    if (!curBlock || curBlock.parentElement !== curPage || this.pagination.isLockedNode(curBlock)) {
+      const pageEditables = Array.from(curPage.children).filter(c => !this.pagination.isLockedNode(c)) as HTMLElement[];
+      if (pageEditables.length > 0) {
+        curBlock = pageEditables[0];
+      } else {
+        curBlock = document.createElement('p');
+        curBlock.innerHTML = '<br>';
+        const tail =
+          curPage.querySelector(':scope > .rye-tpl-bottom-block') ||
+          curPage.querySelector(':scope > .rye-tpl-page-footer') ||
+          curPage.querySelector(':scope > .rye-page-footer-badge');
+        if (tail) curPage.insertBefore(curBlock, tail);
+        else curPage.appendChild(curBlock);
+      }
+      caretRange.setStart(curBlock, 0);
+      caretRange.collapse(true);
+    }
+
+    const blockTagSet = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'UL', 'OL', 'TABLE', 'HR', 'PRE']);
+    const hasBlockNode = pastedNodes.some(
+      n => n.nodeType === Node.ELEMENT_NODE && blockTagSet.has((n as HTMLElement).tagName)
+    );
+
+    if (!hasBlockNode) {
+      // Saf satır içi (inline) yapıştırma
+      const onlyPlaceholderBr =
+        curBlock.children.length === 1 &&
+        curBlock.children[0].tagName === 'BR' &&
+        !(curBlock.textContent || '');
+      if (onlyPlaceholderBr) {
+        curBlock.innerHTML = '';
+        caretRange.setStart(curBlock, 0);
+        caretRange.collapse(true);
+      }
+
+      const frag = document.createDocumentFragment();
+      let lastNode: Node | null = null;
+      pastedNodes.forEach((n) => {
+        lastNode = n;
+        frag.appendChild(n);
+      });
+      caretRange.insertNode(frag);
+
+      if (lastNode && lastNode.parentNode) {
+        const r = document.createRange();
+        r.setStartAfter(lastNode);
+        r.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      }
+    } else {
+      // Çoklu paragraf / blok yapıştırma: gevşek inline düğümleri <p> bloklarına normalize et
+      const pastedBlocks: HTMLElement[] = [];
+      let inlineBuffer: Node[] = [];
+      const flushInlineBuffer = () => {
+        if (inlineBuffer.length === 0) return;
+        const hasVisible = inlineBuffer.some(
+          n => n.nodeType === Node.ELEMENT_NODE || ((n.nodeValue || '').trim().length > 0)
+        );
+        if (hasVisible) {
+          const p = document.createElement('p');
+          inlineBuffer.forEach(n => p.appendChild(n));
+          pastedBlocks.push(p);
+        }
+        inlineBuffer = [];
+      };
+
+      for (const n of pastedNodes) {
+        if (n.nodeType === Node.ELEMENT_NODE && blockTagSet.has((n as HTMLElement).tagName)) {
+          flushInlineBuffer();
+          pastedBlocks.push(n as HTMLElement);
+        } else {
+          inlineBuffer.push(n);
+        }
+      }
+      flushInlineBuffer();
+
+      if (pastedBlocks.length > 0) {
+        // curBlock'u imleç noktasından [önce | sonra] olarak ayır
+        const afterRange = document.createRange();
+        try {
+          if (curBlock.contains(caretRange.startContainer)) {
+            afterRange.setStart(caretRange.startContainer, caretRange.startOffset);
+          } else {
+            afterRange.setStart(curBlock, curBlock.childNodes.length);
+          }
+          afterRange.setEnd(curBlock, curBlock.childNodes.length);
+        } catch {
+          afterRange.selectNodeContents(curBlock);
+          afterRange.collapse(false);
+        }
+        const afterFrag = afterRange.extractContents();
+        const afterHasContent = Boolean(
+          (afterFrag.textContent && afterFrag.textContent.length > 0) ||
+          afterFrag.querySelector('img, table')
+        );
+        const beforeHasContent = Boolean(
+          (curBlock.textContent && curBlock.textContent.length > 0) ||
+          curBlock.querySelector('img, table')
+        );
+
+        let anchorBlock: HTMLElement = curBlock;
+        const firstPasted = pastedBlocks[0];
+
+        if (!beforeHasContent) {
+          curPage.replaceChild(firstPasted, curBlock);
+          anchorBlock = firstPasted;
+        } else if (this.isMergeableTextBlock(curBlock) && this.isMergeableTextBlock(firstPasted)) {
+          while (firstPasted.firstChild) {
+            curBlock.appendChild(firstPasted.firstChild);
+          }
+          anchorBlock = curBlock;
+        } else {
+          curBlock.after(firstPasted);
+          anchorBlock = firstPasted;
+        }
+
+        for (let k = 1; k < pastedBlocks.length; k++) {
+          anchorBlock.after(pastedBlocks[k]);
+          anchorBlock = pastedBlocks[k];
+        }
+
+        let caretChildIdx = anchorBlock.childNodes.length;
+
+        if (afterHasContent) {
+          if (this.isMergeableTextBlock(anchorBlock)) {
+            anchorBlock.appendChild(afterFrag);
+          } else {
+            const tailP = this.isMergeableTextBlock(curBlock)
+              ? (curBlock.cloneNode(false) as HTMLElement)
+              : document.createElement('p');
+            tailP.removeAttribute('id');
+            tailP.appendChild(afterFrag);
+            anchorBlock.after(tailP);
+          }
+        } else if (!(anchorBlock.textContent || '') && !anchorBlock.querySelector('img, table, br') && this.isMergeableTextBlock(anchorBlock)) {
+          anchorBlock.innerHTML = '<br>';
+          caretChildIdx = 0;
+        }
+
+        if (anchorBlock.isConnected) {
+          try {
+            const r = document.createRange();
+            r.setStart(anchorBlock, Math.min(caretChildIdx, anchorBlock.childNodes.length));
+            r.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(r);
+          } catch {}
+        }
+      }
+    }
+
+    this.history.record(true);
+    this.onContentChange(true);
+  }
+
+  private onContentChange(forceFullReflow: boolean = false): void {
+    if (this.pagination) {
+      if (forceFullReflow) {
+        this.pagination.repaginate();
+      } else {
+        this.pagination.repaginateIfNeeded();
+      }
+    }
+
+    const editableNodes = this.getAllEditableNodes();
+    let hasAnyContent = false;
+    for (let i = 0; i < editableNodes.length; i++) {
+      const n = editableNodes[i];
+      if ((n.textContent || '').trim().length > 0 || n.querySelector('img, table, hr')) {
+        hasAnyContent = true;
+        break;
+      }
+    }
+    const isEmpty = this.editable.querySelector('.rye-page')
+      ? !hasAnyContent
+      : (this.editable.textContent || '').trim() === '';
 
     if (isEmpty) {
       this.editable.classList.add('is-empty');
@@ -754,13 +1433,17 @@ export class ResmiYaziEditor extends Emitter {
       this.editable.classList.remove('is-empty');
     }
 
-    if (this.targetElement instanceof HTMLTextAreaElement) {
-      this.targetElement.value = this.getData();
-    }
-
-    this.statusBar?.update();
+    this.scheduleUiSync();
     this.fire('change', this);
-    this.fire('change:data', this.getData());
+
+    if (forceFullReflow) {
+      this.flushDataSync();
+    } else {
+      if (this.dataSyncTimer) clearTimeout(this.dataSyncTimer);
+      this.dataSyncTimer = setTimeout(() => {
+        this.flushDataSync();
+      }, 120);
+    }
   }
 
   private toggleSourceMode(): void {
@@ -804,7 +1487,7 @@ export class ResmiYaziEditor extends Emitter {
       this.editable.innerHTML = html;
     }
     this.history.clear();
-    this.onContentChange();
+    this.onContentChange(true);
   }
 
   getPagination(): PaginationManager {
@@ -958,6 +1641,11 @@ export class ResmiYaziEditor extends Emitter {
   }
 
   destroy(): void {
+    if (this.uiSyncRafId !== null && typeof window !== 'undefined' && window.cancelAnimationFrame) {
+      window.cancelAnimationFrame(this.uiSyncRafId);
+      this.uiSyncRafId = null;
+    }
+    this.flushDataSync();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.collaboration?.disconnect();

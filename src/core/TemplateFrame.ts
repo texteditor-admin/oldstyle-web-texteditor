@@ -569,8 +569,9 @@ export function renderOlguHtml(rawHtml: string, data: OlguTemplateData): string 
   if (!rawHtml || !rawHtml.trim()) return '';
 
   if (typeof document !== 'undefined') {
-    const temp = document.createElement('div');
-    temp.innerHTML = rawHtml;
+    const tpl = document.createElement('template');
+    tpl.innerHTML = rawHtml;
+    const temp = tpl.content;
 
     const visibleEls = Array.from(temp.querySelectorAll('[data-visible]'));
     for (const el of visibleEls) {
@@ -595,21 +596,21 @@ export function renderOlguHtml(rawHtml: string, data: OlguTemplateData): string 
     }
 
     // Remove empty <img> tags if Logo src resolved to empty
-    const htmlWithTokens = temp.innerHTML.replace(/\{\{([^}]+)\}\}/g, (_full, expr: string) => {
+    const htmlWithTokens = tpl.innerHTML.replace(/\{\{([^}]+)\}\}/g, (_full, expr: string) => {
       const resolved = resolveTemplateValue(data, expr);
       if (resolved === null || resolved === undefined || resolved === false) return '';
       return String(resolved);
     });
 
-    const cleanup = document.createElement('div');
-    cleanup.innerHTML = htmlWithTokens;
-    cleanup.querySelectorAll('img').forEach((img) => {
+    const cleanupTpl = document.createElement('template');
+    cleanupTpl.innerHTML = htmlWithTokens;
+    cleanupTpl.content.querySelectorAll('img').forEach((img) => {
       const src = img.getAttribute('src');
       if (!src || !src.trim()) {
         img.remove();
       }
     });
-    return cleanup.innerHTML;
+    return cleanupTpl.innerHTML;
   }
 
   return rawHtml.replace(/\{\{([^}]+)\}\}/g, (_full, expr: string) => {
@@ -655,11 +656,11 @@ function markEkIcerikSlots(bottomTemplate: string): string {
     return bottomTemplate;
   }
 
-  const temp = document.createElement('div');
-  temp.innerHTML = bottomTemplate;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = bottomTemplate;
   let modified = false;
 
-  Array.from(temp.children).forEach((el) => {
+  Array.from(tpl.content.children).forEach((el) => {
     if (/\{\{\s*Belge\.(?:Bosluklu)?EkIcerik\s*\}\}/i.test(el.outerHTML)) {
       if (!el.hasAttribute('data-rye-ek-icerik-slot')) {
         el.setAttribute('data-rye-ek-icerik-slot', 'true');
@@ -672,7 +673,7 @@ function markEkIcerikSlots(bottomTemplate: string): string {
     }
   });
 
-  return modified ? temp.innerHTML : bottomTemplate;
+  return modified ? tpl.innerHTML : bottomTemplate;
 }
 
 export function buildLockedTemplateFromPreset(

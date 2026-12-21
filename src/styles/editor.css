@@ -1730,6 +1730,14 @@
   content: "\00a0";
 }
 
+.rye-editable [data-rye-split-cont="true"] {
+  text-indent: 0 !important;
+}
+
+.rye-editable [data-rye-split-src="true"] {
+  margin-bottom: 0 !important;
+}
+
 .rye-tpl-page-header {
   position: absolute;
   top: var(--rye-tpl-header-top, 5mm);

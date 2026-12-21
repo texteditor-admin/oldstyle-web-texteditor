@@ -20,19 +20,29 @@ export class SelectionManager {
   }
 
   restore(): boolean {
-    if (!this.savedRange) return false;
+    if (
+      !this.savedRange ||
+      !this.savedRange.startContainer.isConnected ||
+      !this.savedRange.endContainer.isConnected
+    ) {
+      return false;
+    }
     const sel = window.getSelection();
     if (!sel) return false;
-    sel.removeAllRanges();
-    sel.addRange(this.savedRange.cloneRange());
-    return true;
+    try {
+      sel.removeAllRanges();
+      sel.addRange(this.savedRange.cloneRange());
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   getRange(): Range | null {
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0) return null;
     const range = sel.getRangeAt(0);
-    if (!this.rootElement.contains(range.commonAncestorContainer)) {
+    if (!range.startContainer.isConnected || !this.rootElement.contains(range.commonAncestorContainer)) {
       return null;
     }
     return range;

@@ -106,15 +106,12 @@ export class PaginationManager {
   }
 
   private setupListeners(): void {
-    // İçerik değiştikçe sayfaları yeniden düzenle
-    this.editable.addEventListener('input', () => {
-      this.scheduleRepaginate();
-    });
-
-    // Sayfalar arası Backspace (silme) geçişi
+    // Sayfalar arası Backspace / Delete sınır geçişi
     this.editable.addEventListener('keydown', (e: KeyboardEvent) => {
       if (e.key === 'Backspace') {
         this.handleBackspace(e);
+      } else if (e.key === 'Delete') {
+        this.handleDelete(e);
       }
     });
 
@@ -131,30 +128,127 @@ export class PaginationManager {
   scheduleRepaginate(): void {
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
       this.repaginate();
-    }, 40);
+    }, 32);
   }
 
   /**
-   * Sayfa yapısını garanti eder. Tüm içeriklerin .rye-page içinde olmasını sağlar.
+   * Hızlı yazım sırasında yalnızca sayfa taşması, alt sayfadan yukarı çekilecek boşluk
+   * veya yapısal bozulma varsa tam repaginate çalıştırır; aksi halde DOM ve imlece dokunmaz.
+   */
+  public repaginateIfNeeded(): number {
+    if (this.isRepaginating) return this.getPageCount();
+
+    const pages = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
+    if (pages.length === 0) {
+      return this.repaginate();
+    }
+
+    // Doğrudan editable altında sahipsiz düğüm veya iç içe geçmiş .rye-page veya yeni sayfa sonu varsa tam düzenle
+    for (let c = 0; c < this.editable.childNodes.length; c++) {
+      const n = this.editable.childNodes[c];
+      if (n.nodeType === Node.ELEMENT_NODE && !(n as HTMLElement).classList.contains('rye-page')) {
+        return this.repaginate();
+      }
+      if (n.nodeType === Node.TEXT_NODE && n.nodeValue && n.nodeValue.trim().length > 0) {
+        return this.repaginate();
+      }
+    }
+
+    if (
+      this.editable.querySelector('.rye-page .rye-page') ||
+      this.editable.querySelector('.rye-page-break')
+    ) {
+      return this.repaginate();
+    }
+
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      if (this.isPageOverflowing(page)) {
+        return this.repaginate();
+      }
+
+      const editableKids = this.getEditableChildren(page);
+      const bottomKids = Array.from(page.querySelectorAll<HTMLElement>(':scope > .rye-tpl-bottom-block'));
+      if (i > 0 && editableKids.length === 0 && bottomKids.length === 0) {
+        return this.repaginate();
+      }
+
+      const nextPage = pages[i + 1];
+      if (nextPage && page.getAttribute('data-manual-break') !== 'true') {
+        const printableBottom = this.getPrintableBottom(page);
+        const flowKids = Array.from(page.children).filter(el => this.isFlowMeasuredNode(el)) as HTMLElement[];
+        if (printableBottom !== null && flowKids.length > 0) {
+          let maxBottom = 0;
+          for (let k = 0; k < flowKids.length; k++) {
+            const b = flowKids[k].getBoundingClientRect().bottom;
+            if (b > maxBottom) maxBottom = b;
+          }
+          const freeSpacePx = printableBottom - maxBottom;
+          const nextEditable = this.getEditableChildren(nextPage);
+          if (nextEditable.length > 0 && freeSpacePx >= 21) {
+            return this.repaginate();
+          }
+          if (nextEditable.length === 0) {
+            const nextBottoms = Array.from(nextPage.querySelectorAll<HTMLElement>(':scope > .rye-tpl-bottom-block'));
+            if (nextBottoms.length > 0) {
+              const firstBotH = nextBottoms[0].getBoundingClientRect().height || 40;
+              if (freeSpacePx >= firstBotH + 4) {
+                return this.repaginate();
+              }
+            }
+          }
+        } else if (editableKids.length === 0 && this.getEditableChildren(nextPage).length > 0) {
+          return this.repaginate();
+        }
+      }
+    }
+
+    this.notifyCurrentPage();
+    return pages.length;
+  }
+
+  /**
+   * Sayfa yapısını garanti eder, yapıştırma/silme kaynaklı iç içe .rye-page veya
+   * sahipsiz metin düğümlerini temizler.
    */
   ensurePageStructure(): void {
+    // 0. İç içe geçmiş .rye-page varsa dış sayfaya aç ve içteki kilitli şablon kopyalarını sil
+    const nestedPages = Array.from(this.editable.querySelectorAll<HTMLElement>('.rye-page .rye-page'));
+    nestedPages.forEach((nested) => {
+      const outerPage = nested.parentElement?.closest<HTMLElement>('.rye-page');
+      nested.querySelectorAll('[data-rye-locked="true"], .rye-page-footer-badge').forEach(el => el.remove());
+      if (outerPage && nested.parentElement) {
+        let insertionRef: HTMLElement = nested;
+        while (insertionRef.parentElement && insertionRef.parentElement !== outerPage) {
+          insertionRef = insertionRef.parentElement;
+        }
+        Array.from(nested.childNodes).forEach((child) => {
+          if (child.nodeType === Node.ELEMENT_NODE) {
+            outerPage.insertBefore(child, insertionRef);
+          } else if (child.nodeType === Node.TEXT_NODE && child.nodeValue?.trim()) {
+            const p = document.createElement('p');
+            p.textContent = child.nodeValue;
+            outerPage.insertBefore(p, insertionRef);
+          }
+        });
+      }
+      nested.remove();
+    });
+
     let pages = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
 
     if (pages.length === 0) {
-      // Hiç sayfa yoksa tüm içeriği 1. sayfaya topla
       const page1 = this.createNewPage(1);
-
       while (this.editable.firstChild) {
         page1.appendChild(this.editable.firstChild);
       }
-
       if (page1.children.length === 0) {
         page1.innerHTML = '<p><br></p>';
       }
-
       this.editable.appendChild(page1);
-      return;
+      pages = [page1];
     }
 
     // Sayfa dışında (doğrudan rye-editable içinde) kalmış sahipsiz düğümleri son sayfaya taşı
@@ -172,11 +266,58 @@ export class PaginationManager {
         p.textContent = node.nodeValue;
         this.insertEditableBeforeTail(lastPage, p, false);
         node.remove();
+      } else if (node.nodeType === Node.TEXT_NODE) {
+        node.remove();
       }
     });
 
-    // İlk sayfada hiç düzenlenebilir düğüm kalmadıysa güvenli bir boş paragraf tut
-    if (this.getEditableChildren(pages[0]).length === 0) {
+    // Düzenlenebilir blokların içine yanlışlıkla yapışmış kilitli şablon kalıntılarını temizle
+    // ve doğrudan .rye-page altında kalan çıplak metin/satır içi düğümleri <p> içine sar
+    const inlineTags = new Set(['SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SUB', 'SUP', 'FONT', 'A', 'BR']);
+    pages.forEach((pg) => {
+      this.getEditableChildren(pg).forEach((blk) => {
+        blk.querySelectorAll('[data-rye-locked="true"], .rye-page-footer-badge, .rye-tpl-page-footer, .rye-tpl-page-header').forEach(el => el.remove());
+      });
+
+      const rawNodes = Array.from(pg.childNodes);
+      let pendingRun: Node[] = [];
+      const flushRun = (beforeNode: Node | null) => {
+        if (pendingRun.length === 0) return;
+        const hasMeaningful = pendingRun.some(n =>
+          n.nodeType === Node.ELEMENT_NODE || (n.nodeType === Node.TEXT_NODE && (n.nodeValue || '').trim().length > 0)
+        );
+        if (hasMeaningful) {
+          const wrapper = document.createElement('p');
+          pendingRun.forEach(n => wrapper.appendChild(n));
+          if (beforeNode && beforeNode.parentNode === pg) {
+            pg.insertBefore(wrapper, beforeNode);
+          } else {
+            this.insertEditableBeforeTail(pg, wrapper, false);
+          }
+        } else {
+          pendingRun.forEach(n => n.parentNode?.removeChild(n));
+        }
+        pendingRun = [];
+      };
+
+      for (const n of rawNodes) {
+        if (n.nodeType === Node.TEXT_NODE) {
+          pendingRun.push(n);
+        } else if (n.nodeType === Node.ELEMENT_NODE) {
+          const el = n as HTMLElement;
+          if (!this.isLockedNode(el) && inlineTags.has(el.tagName)) {
+            pendingRun.push(el);
+          } else {
+            flushRun(el);
+          }
+        }
+      }
+      flushRun(null);
+    });
+
+    // Tüm belgede hiç düzenlenebilir düğüm kalmadıysa ilk sayfada güvenli bir boş paragraf tut
+    const totalEditableCount = pages.reduce((acc, pg) => acc + this.getEditableChildren(pg).length, 0);
+    if (totalEditableCount === 0) {
       const p = document.createElement('p');
       p.innerHTML = '<br>';
       this.insertEditableBeforeTail(pages[0], p, false);
@@ -413,28 +554,55 @@ export class PaginationManager {
     return ['P', 'DIV', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(el.tagName);
   }
 
+  private splitSeqCounter: number = 0;
+
+  private pruneEmptyInlines(root: HTMLElement): void {
+    const empties = Array.from(root.querySelectorAll('span, b, strong, i, em, u, s, strike, font'));
+    for (let i = empties.length - 1; i >= 0; i--) {
+      const el = empties[i];
+      if (!el.textContent && !el.querySelector('img, br, input, table')) {
+        el.remove();
+      }
+    }
+  }
+
+  private getCharRectAtPos(
+    segments: Array<{ node: Node; start: number; end: number; isBr: boolean }>,
+    pos: number
+  ): DOMRect | null {
+    const startPt = this.resolveGlobalPos(segments, pos);
+    const endPt = this.resolveGlobalPos(segments, pos + 1);
+    if (!startPt || !endPt) return null;
+    try {
+      const r = document.createRange();
+      r.setStart(startPt.node, startPt.offset);
+      r.setEnd(endPt.node, endPt.offset);
+      const rects = r.getClientRects();
+      if (rects && rects.length > 0) {
+        return rects[rects.length - 1];
+      }
+      const br = r.getBoundingClientRect();
+      return br.height > 0 || br.width > 0 ? br : null;
+    } catch {
+      return null;
+    }
+  }
+
   private splitOverflowingBlock(
     pageEl: HTMLElement,
     block: HTMLElement,
-    nextPage: HTMLElement,
-    savedRangeData: {
-      startContainer: Node;
-      startOffset: number;
-      endContainer: Node;
-      endOffset: number;
-      collapsed: boolean;
-    } | null
+    nextPage: HTMLElement
   ): boolean {
     const printableBottom = this.getPrintableBottom(pageEl);
     if (printableBottom === null) return false;
 
+    const blockRect = block.getBoundingClientRect();
+    if (blockRect.height > 0 && blockRect.top > printableBottom - 16) {
+      return false;
+    }
+
     const { segments, totalLen } = this.collectSplitSegments(block);
     if (totalLen < 2) return false;
-
-    const caretGlobalPos =
-      savedRangeData && savedRangeData.collapsed && block.contains(savedRangeData.startContainer)
-        ? this.computeCaretGlobalPos(block, segments, savedRangeData.startContainer, savedRangeData.startOffset)
-        : null;
 
     const probeRange = document.createRange();
     let lo = 1;
@@ -469,21 +637,91 @@ export class PaginationManager {
 
     // Kelime ortasından bölmemek için satır içinde geriye doğru en yakın boşluğu ara
     let splitPos = bestFit;
+    let foundWordBoundary = false;
     let splitOnPlainSpace = false;
     const lookbackLimit = Math.max(1, bestFit - 60);
     for (let p = bestFit; p >= lookbackLimit; p--) {
       const ch = this.getCharAtGlobalPos(segments, p - 1);
       if (ch === ' ' || ch === '\t' || ch === '\n') {
         splitPos = p;
+        foundWordBoundary = true;
         splitOnPlainSpace = ch === ' ';
         break;
       }
+    }
+
+    // İlk kelimenin tamamı bile sığmadıysa ve sayfada başka blok varsa kelimeyi ortadan kesme, bloğu bütün taşı
+    if (!foundWordBoundary && bestFit < 60 && this.getEditableChildren(pageEl).length > 1) {
+      return false;
     }
 
     if (splitPos <= 0 || splitPos >= totalLen) {
       splitPos = bestFit;
       splitOnPlainSpace = false;
     }
+
+    // Aynı görsel satırda 14pt+ daha büyük bir kelime nedeniyle satırın sağ yarısı taştıysa
+    // satırı ortadan bölmek yerine bir üst görsel satırın sonundan böl
+    let nextNonSpace = splitPos;
+    while (nextNonSpace < totalLen - 1) {
+      const c = this.getCharAtGlobalPos(segments, nextNonSpace);
+      if (c !== ' ' && c !== '\t') break;
+      nextNonSpace++;
+    }
+    const beforeRect = this.getCharRectAtPos(segments, Math.max(0, splitPos - 1));
+    const afterRect = this.getCharRectAtPos(segments, nextNonSpace);
+    if (
+      beforeRect &&
+      afterRect &&
+      afterRect.bottom > printableBottom + 0.5 &&
+      Math.abs(afterRect.top - beforeRect.top) < 8
+    ) {
+      let prevLineEnd = splitPos - 1;
+      while (prevLineEnd > 0) {
+        const step = prevLineEnd > 8 ? 6 : 1;
+        const testPos = Math.max(0, prevLineEnd - step);
+        const tr = this.getCharRectAtPos(segments, testPos);
+        if (tr && tr.top < afterRect.top - 6) {
+          // Tam satır geçiş noktasını ileri doğru netleştir
+          let exactEnd = testPos;
+          for (let f = testPos + 1; f <= prevLineEnd; f++) {
+            const fr = this.getCharRectAtPos(segments, f);
+            if (fr && fr.top < afterRect.top - 6) {
+              exactEnd = f;
+            } else {
+              break;
+            }
+          }
+          prevLineEnd = exactEnd + 1;
+          break;
+        }
+        if (testPos === 0) {
+          prevLineEnd = 0;
+          break;
+        }
+        prevLineEnd = testPos;
+      }
+
+      if (prevLineEnd <= 0) {
+        if (this.getEditableChildren(pageEl).length > 1) {
+          return false;
+        }
+      } else {
+        let adjusted = prevLineEnd;
+        const lb2 = Math.max(1, prevLineEnd - 40);
+        for (let p = prevLineEnd; p >= lb2; p--) {
+          const ch = this.getCharAtGlobalPos(segments, p - 1);
+          if (ch === ' ' || ch === '\t' || ch === '\n') {
+            adjusted = p;
+            splitOnPlainSpace = ch === ' ';
+            break;
+          }
+        }
+        splitPos = adjusted;
+      }
+    }
+
+    if (splitPos <= 0 || splitPos >= totalLen) return false;
 
     const splitPoint = this.resolveGlobalPos(segments, splitPos);
     if (!splitPoint) return false;
@@ -501,46 +739,29 @@ export class PaginationManager {
       return false;
     }
 
-    // Bir sonraki sayfanın ilk bloğu zaten bu paragrafın devamıysa yeni blok açmadan başına ekle
-    const nextEditableChildren = this.getEditableChildren(nextPage);
-    const existingCont =
-      nextEditableChildren.length > 0 && nextEditableChildren[0].getAttribute('data-rye-split-cont') === 'true'
-        ? nextEditableChildren[0]
-        : null;
+    let splitId = block.getAttribute('data-rye-split-of') || block.getAttribute('data-rye-split-id');
+    if (!splitId) {
+      this.splitSeqCounter = (this.splitSeqCounter + 1) % 1_000_000;
+      splitId = `s${this.splitSeqCounter}`;
+      block.setAttribute('data-rye-split-id', splitId);
+    }
+    block.setAttribute('data-rye-split-src', 'true');
 
-    let targetCont: HTMLElement;
-    if (existingCont) {
-      if (existingCont.firstChild) {
-        existingCont.insertBefore(tailFragment, existingCont.firstChild);
-      } else {
-        existingCont.appendChild(tailFragment);
-      }
-      targetCont = existingCont;
+    const contBlock = block.cloneNode(false) as HTMLElement;
+    contBlock.removeAttribute('id');
+    contBlock.removeAttribute('data-rye-split-id');
+    contBlock.removeAttribute('data-rye-split-src');
+    contBlock.setAttribute('data-rye-split-cont', 'true');
+    contBlock.setAttribute('data-rye-split-of', splitId);
+    if (splitOnPlainSpace) {
+      contBlock.setAttribute('data-rye-split-space', '1');
     } else {
-      const contBlock = block.cloneNode(false) as HTMLElement;
-      contBlock.removeAttribute('id');
-      contBlock.style.textIndent = '0';
-      contBlock.setAttribute('data-rye-split-cont', 'true');
-      if (splitOnPlainSpace) {
-        contBlock.setAttribute('data-rye-split-space', '1');
-      }
-      contBlock.appendChild(tailFragment);
-      this.insertEditableBeforeTail(nextPage, contBlock, true);
-      targetCont = contBlock;
+      contBlock.removeAttribute('data-rye-split-space');
     }
-
-    // İmleç taşınan kısımdaydıysa yeni sayfadaki devam bloğuna kesintisiz taşı
-    if (savedRangeData && caretGlobalPos !== null && caretGlobalPos >= splitPos) {
-      const targetOffset = caretGlobalPos - splitPos;
-      const contInfo = this.collectSplitSegments(targetCont);
-      const mapped = this.resolveGlobalPos(contInfo.segments, targetOffset);
-      if (mapped) {
-        savedRangeData.startContainer = mapped.node;
-        savedRangeData.startOffset = mapped.offset;
-        savedRangeData.endContainer = mapped.node;
-        savedRangeData.endOffset = mapped.offset;
-      }
-    }
+    contBlock.appendChild(tailFragment);
+    this.pruneEmptyInlines(block);
+    this.pruneEmptyInlines(contBlock);
+    this.insertEditableBeforeTail(nextPage, contBlock, true);
 
     return true;
   }
@@ -636,19 +857,184 @@ export class PaginationManager {
     return false;
   }
 
+  private saveLogicalEndpoint(
+    logicalRecords: Array<{
+      headEl: HTMLElement;
+      parts: Array<{
+        el: HTMLElement;
+        startOffset: number;
+        len: number;
+        segments: Array<{ node: Node; start: number; end: number; isBr: boolean }>;
+      }>;
+      totalLen: number;
+    }>,
+    container: Node,
+    offset: number
+  ): { headEl: HTMLElement; charOffset: number } | null {
+    // 1. Container bir mantıksal bloğun parçası içindeyse
+    for (const rec of logicalRecords) {
+      for (const part of rec.parts) {
+        if (part.el.contains(container)) {
+          const localPos = this.computeCaretGlobalPos(part.el, part.segments, container, offset);
+          return {
+            headEl: rec.headEl,
+            charOffset: part.startOffset + (localPos !== null ? localPos : 0)
+          };
+        }
+      }
+    }
+
+    // 2. Container doğrudan .rye-page veya .rye-editable ise (blok silme sonrası) en yakın düzenlenebilir bloğa eşle
+    if (container.nodeType === Node.ELEMENT_NODE) {
+      const el = container as HTMLElement;
+      if (el.classList.contains('rye-page')) {
+        const kids = Array.from(el.childNodes);
+        for (let k = Math.min(offset, kids.length - 1); k >= 0; k--) {
+          const cand = kids[k];
+          if (cand && cand.nodeType === Node.ELEMENT_NODE && !this.isLockedNode(cand as Element)) {
+            for (const rec of logicalRecords) {
+              for (const part of rec.parts) {
+                if (part.el === cand) {
+                  return {
+                    headEl: rec.headEl,
+                    charOffset: k < offset ? part.startOffset + part.len : part.startOffset
+                  };
+                }
+              }
+            }
+          }
+        }
+        const firstEd = this.getEditableChildren(el)[0];
+        if (firstEd) {
+          for (const rec of logicalRecords) {
+            for (const part of rec.parts) {
+              if (part.el === firstEd) {
+                return { headEl: rec.headEl, charOffset: part.startOffset };
+              }
+            }
+          }
+        }
+      }
+    }
+
+    return null;
+  }
+
+  private resolveLogicalEndpoint(
+    headEl: HTMLElement,
+    charOffset: number
+  ): { node: Node; offset: number } | null {
+    if (!headEl.isConnected) return null;
+
+    const splitId = headEl.getAttribute('data-rye-split-id');
+    const parts: HTMLElement[] = [headEl];
+    if (splitId) {
+      const conts = Array.from(
+        this.editable.querySelectorAll<HTMLElement>(`[data-rye-split-of="${splitId}"]`)
+      );
+      conts.forEach((c) => {
+        if (c !== headEl) parts.push(c);
+      });
+    }
+
+    let remaining = Math.max(0, charOffset);
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      const info = this.collectSplitSegments(part);
+      const isLastPart = i === parts.length - 1;
+      if (info.totalLen === 0) {
+        if (isLastPart) {
+          return { node: part, offset: 0 };
+        }
+        continue;
+      }
+      if (remaining <= info.totalLen || isLastPart) {
+        return this.resolveGlobalPos(info.segments, Math.min(remaining, info.totalLen));
+      }
+      remaining -= info.totalLen;
+    }
+
+    return { node: headEl, offset: 0 };
+  }
+
   /**
-   * Tüm sayfaları otomatik olarak düzenler, taşanları 2., 3. A4 sayfalarına aktarır
+   * Tüm sayfaları kanonik yukarıdan-aşağıya akışla düzenler.
+   * Önce otomatik bölünmüş parçaları birleştirir, ardından her sayfayı tam kapasiteyle doldurur;
+   * böylece yapıştırma/silme sonrasında önceki sayfaların boş kalması veya gereksiz 3-4. sayfa oluşması imkansız hale gelir.
    */
   repaginate(): number {
     if (this.isRepaginating) return this.getPageCount();
     this.isRepaginating = true;
 
+    const scrollArea = this.editable.closest<HTMLElement>('.rye-scroll-area');
+    const savedScrollTop = scrollArea ? scrollArea.scrollTop : 0;
+    const savedScrollLeft = scrollArea ? scrollArea.scrollLeft : 0;
+
     try {
       this.ensurePageStructure();
 
-      // İmleç veya seçim aralığını korumak için referans al (Seçim kaybını önler)
+      // 0. Yeni eklenmiş .rye-page-break düğümlerini data-manual-break sayfa sınırına çevir
+      let initialPages = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
+      for (let i = 0; i < initialPages.length; i++) {
+        const pg = initialPages[i];
+        const breakEl = pg.querySelector<HTMLElement>('.rye-page-break');
+        if (!breakEl) continue;
+
+        pg.setAttribute('data-manual-break', 'true');
+        let nextPg = initialPages[i + 1];
+        if (!nextPg) {
+          nextPg = this.createNewPage(i + 2);
+          this.editable.appendChild(nextPg);
+          initialPages.push(nextPg);
+        }
+
+        let topBreakOwner: HTMLElement = breakEl;
+        while (
+          topBreakOwner.parentElement &&
+          topBreakOwner.parentElement !== pg &&
+          topBreakOwner.parentElement !== this.editable
+        ) {
+          topBreakOwner = topBreakOwner.parentElement as HTMLElement;
+        }
+
+        // Eğer breakEl bir paragrafın içindeyse paragrafın breakEl sonrası kısmını ayır
+        if (topBreakOwner !== breakEl && topBreakOwner.parentElement === pg) {
+          try {
+            const afterRange = document.createRange();
+            afterRange.setStartAfter(breakEl);
+            afterRange.setEnd(topBreakOwner, topBreakOwner.childNodes.length);
+            const afterFrag = afterRange.extractContents();
+            if ((afterFrag.textContent && afterFrag.textContent.trim()) || afterFrag.querySelector('img, br, table')) {
+              const clonedOwner = topBreakOwner.cloneNode(false) as HTMLElement;
+              clonedOwner.removeAttribute('id');
+              clonedOwner.appendChild(afterFrag);
+              topBreakOwner.after(clonedOwner);
+            }
+          } catch {}
+        }
+
+        let nextSibling: Node | null = topBreakOwner.nextElementSibling;
+        const toMove: HTMLElement[] = [];
+        while (nextSibling) {
+          if (nextSibling.nodeType === Node.ELEMENT_NODE && !this.isLockedNode(nextSibling as Element)) {
+            toMove.push(nextSibling as HTMLElement);
+          }
+          nextSibling = nextSibling.nextSibling;
+        }
+        for (let m = toMove.length - 1; m >= 0; m--) {
+          this.insertEditableBeforeTail(nextPg, toMove[m], true);
+        }
+        breakEl.remove();
+      }
+
       const sel = window.getSelection();
-      let savedRangeData: {
+      const existingEkEditable = this.editable.querySelector<HTMLElement>('[data-rye-ek-icerik-editable="true"]');
+      const isEditingEkIcerik = Boolean(
+        existingEkEditable && sel && sel.rangeCount > 0 && existingEkEditable.contains(sel.anchorNode)
+      );
+      const isEkDirty = existingEkEditable?.getAttribute('data-rye-ek-dirty') === '1';
+
+      let savedRawRange: {
         startContainer: Node;
         startOffset: number;
         endContainer: Node;
@@ -658,7 +1044,7 @@ export class PaginationManager {
 
       if (sel && sel.rangeCount > 0 && this.editable.contains(sel.getRangeAt(0).commonAncestorContainer)) {
         const r = sel.getRangeAt(0);
-        savedRangeData = {
+        savedRawRange = {
           startContainer: r.startContainer,
           startOffset: r.startOffset,
           endContainer: r.endContainer,
@@ -667,22 +1053,164 @@ export class PaginationManager {
         };
       }
 
+      // 1. Birleştirme öncesi mantıksal blok tablosunu kur ve imleç konumunu kaydet
       let pages = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
       const isTplActive = Boolean(this.templateSpec && this.templateSpec.enabled);
 
-      // Düzenlenebilir Ek İçerik alanını reflow öncesi koru (imleç ve yapılan değişiklikler kaybolmasın)
-      const existingEkEditable = this.editable.querySelector<HTMLElement>('[data-rye-ek-icerik-editable="true"]');
-      const isEditingEkIcerik = Boolean(existingEkEditable && sel && sel.rangeCount > 0 && existingEkEditable.contains(sel.anchorNode));
-      const isEkDirty = existingEkEditable?.getAttribute('data-rye-ek-dirty') === '1';
+      interface LogicalRecord {
+        headEl: HTMLElement;
+        parts: Array<{
+          el: HTMLElement;
+          startOffset: number;
+          len: number;
+          segments: Array<{ node: Node; start: number; end: number; isBr: boolean }>;
+        }>;
+        totalLen: number;
+      }
+
+      const logicalRecords: LogicalRecord[] = [];
+      const sections: Array<{ blocks: HTMLElement[]; hasManualBreakAfter: boolean }> = [];
+      let currentSectionBlocks: HTMLElement[] = [];
+
+      for (let pIdx = 0; pIdx < pages.length; pIdx++) {
+        const pg = pages[pIdx];
+        const edKids = this.getEditableChildren(pg);
+        for (const blk of edKids) {
+          const isSplitCont = blk.getAttribute('data-rye-split-cont') === 'true';
+          const splitOf = blk.getAttribute('data-rye-split-of');
+          const prevRec = logicalRecords.length > 0 ? logicalRecords[logicalRecords.length - 1] : null;
+          const prevInSection =
+            currentSectionBlocks.length > 0 ? currentSectionBlocks[currentSectionBlocks.length - 1] : null;
+
+          const canAttachTextCont =
+            isSplitCont &&
+            prevRec &&
+            prevInSection === prevRec.headEl &&
+            this.isSplittableTextBlock(prevRec.headEl) &&
+            this.isSplittableTextBlock(blk) &&
+            (!splitOf || prevRec.headEl.getAttribute('data-rye-split-id') === splitOf);
+
+          if (canAttachTextCont && prevRec) {
+            const segInfo = this.collectSplitSegments(blk);
+            prevRec.parts.push({
+              el: blk,
+              startOffset: prevRec.totalLen,
+              len: segInfo.totalLen,
+              segments: segInfo.segments
+            });
+            prevRec.totalLen += segInfo.totalLen;
+          } else if (
+            blk.getAttribute('data-rye-split-table') === 'true' &&
+            prevInSection &&
+            prevInSection.tagName === 'TABLE' &&
+            blk.tagName === 'TABLE'
+          ) {
+            // Tablo devamı birleştirme aşamasında önceki tabloya eklenecek
+          } else {
+            const segInfo = this.isSplittableTextBlock(blk)
+              ? this.collectSplitSegments(blk)
+              : { segments: [], totalLen: 0 };
+            logicalRecords.push({
+              headEl: blk,
+              parts: [
+                {
+                  el: blk,
+                  startOffset: 0,
+                  len: segInfo.totalLen,
+                  segments: segInfo.segments
+                }
+              ],
+              totalLen: segInfo.totalLen
+            });
+            currentSectionBlocks.push(blk);
+          }
+        }
+
+        const hasManualBreak = pg.getAttribute('data-manual-break') === 'true' && pIdx < pages.length - 1;
+        if (hasManualBreak) {
+          sections.push({ blocks: currentSectionBlocks, hasManualBreakAfter: true });
+          currentSectionBlocks = [];
+        }
+      }
+      sections.push({ blocks: currentSectionBlocks, hasManualBreakAfter: false });
+
+      let savedLogicalStart: { headEl: HTMLElement; charOffset: number } | null = null;
+      let savedLogicalEnd: { headEl: HTMLElement; charOffset: number } | null = null;
+      if (savedRawRange && !isEditingEkIcerik) {
+        savedLogicalStart = this.saveLogicalEndpoint(
+          logicalRecords,
+          savedRawRange.startContainer,
+          savedRawRange.startOffset
+        );
+        savedLogicalEnd = savedRawRange.collapsed
+          ? savedLogicalStart
+          : this.saveLogicalEndpoint(logicalRecords, savedRawRange.endContainer, savedRawRange.endOffset);
+      }
+
+      // 2. Ek İçerik ve kilitli şablon alt bloklarını reflow öncesi geçici ayır
       if (existingEkEditable && (isEditingEkIcerik || isEkDirty)) {
         existingEkEditable.remove();
       }
-
-      // Kilitli şablon alt bloğunu reflow öncesi geçici olarak ayır
       this.editable.querySelectorAll('.rye-tpl-bottom-block').forEach(el => el.remove());
 
-      if (isTplActive && this.templateSpec && pages[0]) {
-        const page1 = pages[0];
+      // 3. Otomatik bölünmüş paragraf ve tabloları ana bloklarında birleştir
+      for (const rec of logicalRecords) {
+        if (rec.parts.length > 1) {
+          for (let k = 1; k < rec.parts.length; k++) {
+            const contEl = rec.parts[k].el;
+            while (contEl.firstChild) {
+              rec.headEl.appendChild(contEl.firstChild);
+            }
+            contEl.remove();
+          }
+        }
+        rec.headEl.removeAttribute('data-rye-split-cont');
+        rec.headEl.removeAttribute('data-rye-split-space');
+        rec.headEl.removeAttribute('data-rye-split-src');
+        rec.headEl.removeAttribute('data-rye-split-id');
+        rec.headEl.removeAttribute('data-rye-split-of');
+        if (this.isSplittableTextBlock(rec.headEl)) {
+          this.pruneEmptyInlines(rec.headEl);
+          rec.headEl.normalize();
+        }
+      }
+
+      // Bölünmüş tabloları birleştir
+      const splitTables = Array.from(this.editable.querySelectorAll<HTMLTableElement>('table[data-rye-split-table="true"]'));
+      splitTables.forEach((contTbl) => {
+        let prevTbl: HTMLTableElement | null = null;
+        for (const sec of sections) {
+          for (const b of sec.blocks) {
+            if (b.tagName === 'TABLE') prevTbl = b as HTMLTableElement;
+          }
+        }
+        if (prevTbl && prevTbl !== contTbl) {
+          const prevBody = prevTbl.querySelector('tbody') || prevTbl;
+          const srcBody = contTbl.querySelector('tbody') || contTbl;
+          Array.from(srcBody.children)
+            .filter(c => c.tagName === 'TR')
+            .forEach(tr => prevBody.appendChild(tr));
+          contTbl.remove();
+        } else {
+          contTbl.removeAttribute('data-rye-split-table');
+        }
+      });
+
+      // 4. Mevcut .rye-page havuzunu koruyarak 1. sayfadan itibaren yukarıdan-aşağıya tam kapasite doldur
+      const pagePool = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
+      const acquirePage = (idx: number): HTMLElement => {
+        let pg = pagePool[idx];
+        if (!pg) {
+          pg = this.createNewPage(idx + 1);
+          this.editable.appendChild(pg);
+          pagePool.push(pg);
+        }
+        pg.removeAttribute('data-manual-break');
+        return pg;
+      };
+
+      const page1 = acquirePage(0);
+      if (isTplActive && this.templateSpec) {
         let topBlock = page1.querySelector<HTMLElement>(':scope > .rye-tpl-top-block');
         if (this.templateSpec.topHtml.trim()) {
           if (!topBlock) {
@@ -705,162 +1233,109 @@ export class PaginationManager {
         } else if (topBlock) {
           topBlock.remove();
         }
-        // Sonraki sayfalarda yanlışlıkla top-block kaldıysa temizle
-        for (let k = 1; k < pages.length; k++) {
-          pages[k].querySelectorAll(':scope > .rye-tpl-top-block').forEach(el => el.remove());
+        for (let k = 1; k < pagePool.length; k++) {
+          pagePool[k].querySelectorAll(':scope > .rye-tpl-top-block').forEach(el => el.remove());
         }
       } else {
         this.editable.querySelectorAll('[data-rye-locked="true"]').forEach(el => el.remove());
         this.bottomOverflowedToNewPage = false;
       }
 
-      for (let i = 0; i < pages.length; i++) {
-        const page = pages[i];
+      let pageCursor = 0;
 
-        // 1. Manuel Sayfa Sonu (.rye-page-break) Kontrolü
-        const breakEl = page.querySelector<HTMLElement>('.rye-page-break');
-        if (breakEl) {
-          page.setAttribute('data-manual-break', 'true');
-          let nextPage = pages[i + 1];
-          if (!nextPage) {
-            nextPage = this.createNewPage(i + 2);
-            this.editable.appendChild(nextPage);
-            pages.push(nextPage);
-          }
+      for (let sIdx = 0; sIdx < sections.length; sIdx++) {
+        const sec = sections[sIdx];
+        let curPage = acquirePage(pageCursor);
 
-          // breakEl eğer bir bloğun içindeyse (örneğin p içinde), o bloğu ve sonraki blokları aktar
-          let topBlock: HTMLElement = breakEl;
-          while (topBlock.parentElement && topBlock.parentElement !== page && topBlock.parentElement !== this.editable) {
-            topBlock = topBlock.parentElement as HTMLElement;
-          }
-
-          // breakEl'den sonra gelen kardeş elemanları sonraki sayfaya aktar
-          let nextSibling: Node | null = topBlock === breakEl ? breakEl.nextElementSibling : topBlock.nextElementSibling;
-          const toMove: HTMLElement[] = [];
-          while (nextSibling) {
-            if (nextSibling.nodeType === Node.ELEMENT_NODE && !this.isLockedNode(nextSibling as Element)) {
-              toMove.push(nextSibling as HTMLElement);
-            }
-            nextSibling = nextSibling.nextSibling;
-          }
-
-          toMove.forEach(el => {
-            this.insertEditableBeforeTail(nextPage, el, false);
-          });
-
-          // breakEl'i DOM'dan kaldır
-          breakEl.remove();
+        if (sec.blocks.length === 0) {
+          const emptyP = document.createElement('p');
+          emptyP.innerHTML = '<br>';
+          sec.blocks.push(emptyP);
         }
 
-        // 2. Yükseklik Aşımı (Overflow) -> Sonraki sayfaya aktarma (uzun paragraf ve tabloları satırından böl)
-        let safetyCounter = 0;
-        let movedDueToOverflow = false;
-        while (this.isPageOverflowing(page) && safetyCounter < 100) {
-          safetyCounter++;
-          const contentChildren = this.getEditableChildren(page);
-          if (contentChildren.length === 0) break;
+        // Bu bölümdeki tüm blokları curPage'in sonuna sıralı yerleştir
+        for (const blk of sec.blocks) {
+          this.insertEditableBeforeTail(curPage, blk, false);
+        }
 
-          let nextPage = pages[i + 1];
-          if (!nextPage) {
-            nextPage = this.createNewPage(i + 2);
-            this.editable.appendChild(nextPage);
-            pages.push(nextPage);
+        let safety = 0;
+        while (this.isPageOverflowing(curPage) && safety < 150) {
+          safety++;
+          const kids = this.getEditableChildren(curPage);
+          if (kids.length === 0) break;
+
+          const printableBottom = this.getPrintableBottom(curPage);
+          let firstOverflowIdx = -1;
+
+          if (printableBottom !== null) {
+            for (let k = 0; k < kids.length; k++) {
+              if (kids[k].getBoundingClientRect().bottom > printableBottom + 1) {
+                firstOverflowIdx = k;
+                break;
+              }
+            }
+          } else if (kids.length > 1) {
+            firstOverflowIdx = kids.length - 1;
           }
 
-          const lastChild = contentChildren[contentChildren.length - 1];
-          const printableBottom = this.getPrintableBottom(page);
-          const lastRect = typeof lastChild.getBoundingClientRect === 'function' ? lastChild.getBoundingClientRect() : null;
+          if (firstOverflowIdx === -1) break;
+
+          const nextPage = acquirePage(pageCursor + 1);
+
+          // firstOverflowIdx sonrasındaki tüm blokları tek seferde nextPage'in başına taşı
+          for (let m = kids.length - 1; m > firstOverflowIdx; m--) {
+            this.insertEditableBeforeTail(nextPage, kids[m], true);
+          }
+
+          const overflowBlock = kids[firstOverflowIdx];
+          const obRect =
+            typeof overflowBlock.getBoundingClientRect === 'function'
+              ? overflowBlock.getBoundingClientRect()
+              : null;
 
           let didSplit = false;
           if (
-            lastChild.tagName === 'TABLE' &&
-            (contentChildren.length === 1 || (printableBottom !== null && lastRect !== null && lastRect.top < printableBottom - 40))
+            overflowBlock.tagName === 'TABLE' &&
+            (firstOverflowIdx === 0 || (printableBottom !== null && obRect !== null && obRect.top <= printableBottom - 30))
           ) {
-            didSplit = this.splitOverflowingTable(page, lastChild as HTMLTableElement, nextPage);
+            didSplit = this.splitOverflowingTable(curPage, overflowBlock as HTMLTableElement, nextPage);
           } else if (
-            this.isSplittableTextBlock(lastChild) &&
-            (contentChildren.length === 1 || (printableBottom !== null && lastRect !== null && lastRect.height > 55 && lastRect.top < printableBottom - 30))
+            this.isSplittableTextBlock(overflowBlock) &&
+            (firstOverflowIdx === 0 || (printableBottom !== null && obRect !== null && obRect.top <= printableBottom - 18))
           ) {
-            didSplit = this.splitOverflowingBlock(page, lastChild, nextPage, savedRangeData);
+            didSplit = this.splitOverflowingBlock(curPage, overflowBlock, nextPage);
           }
 
-          if (didSplit) {
-            movedDueToOverflow = true;
-            continue;
-          }
-
-          if (contentChildren.length <= 1) break;
-
-          this.insertEditableBeforeTail(nextPage, lastChild, true);
-          movedDueToOverflow = true;
-        }
-
-        // 3. İçerik Geri Çekme (Underflow) -> Önceki sayfaya sığarsa geri alma
-        // ÖNEMLİ: Taşma nedeniyle eleman sonraya aktarıldıysa veya sayfada manuel sayfa sonu varsa geri çekme yapılmaz!
-        const nextPage = pages[i + 1];
-        if (!movedDueToOverflow && nextPage) {
-          const nextContentChildren = this.getEditableChildren(nextPage);
-
-          if (nextContentChildren.length > 0) {
-            const firstNext = nextContentChildren[0];
-            const hasManualBreak = page.getAttribute('data-manual-break') === 'true';
-            const isUserEditingFirstNext = sel && sel.anchorNode && firstNext.contains(sel.anchorNode);
-
-            if (!hasManualBreak && !isUserEditingFirstNext) {
-              const curEditableChildren = this.getEditableChildren(page);
-              const lastCur = curEditableChildren[curEditableChildren.length - 1];
-              const printableBottom = this.getPrintableBottom(page);
-
-              // Bölünmüş paragraf devamıysa ve üst sayfada en az 1 satırlık yer açıldıysa geri birleştirip yeniden böl
-              if (
-                firstNext.getAttribute('data-rye-split-cont') === 'true' &&
-                lastCur &&
-                this.isSplittableTextBlock(lastCur) &&
-                printableBottom !== null &&
-                printableBottom - lastCur.getBoundingClientRect().bottom > 24
-              ) {
-                while (firstNext.firstChild) {
-                  lastCur.appendChild(firstNext.firstChild);
-                }
-                firstNext.remove();
-                if (this.isPageOverflowing(page)) {
-                  this.splitOverflowingBlock(page, lastCur, nextPage, savedRangeData);
-                }
-              } else {
-                const prevHeight = this.getPageContentHeight(page);
-                let candidateHeight = 30;
-                try {
-                  const computed = window.getComputedStyle(firstNext);
-                  const margin = (parseFloat(computed.marginTop) || 0) + (parseFloat(computed.marginBottom) || 0);
-                  candidateHeight = (firstNext.offsetHeight || 30) + margin;
-                } catch {}
-
-                if (prevHeight + candidateHeight <= this.maxContentHeightPx - 50) {
-                  this.insertEditableBeforeTail(page, firstNext, false);
-                  // Eğer ekledikten sonra taşma oluştuysa geri koy
-                  if (this.isPageOverflowing(page)) {
-                    this.insertEditableBeforeTail(nextPage, firstNext, true);
-                  }
-                }
+          if (!didSplit) {
+            if (firstOverflowIdx > 0) {
+              this.insertEditableBeforeTail(nextPage, overflowBlock, true);
+            } else {
+              // Tek blok sayfadan uzunsa ve bölünemiyorsa sonsuz döngüye girmemek için bu sayfada bırak
+              if (this.getEditableChildren(nextPage).length === 0) {
+                break;
               }
             }
           }
+
+          pageCursor++;
+          curPage = nextPage;
         }
 
-        // 4. Boş Sayfaları Temizleme (İlk sayfa asla silinmez)
-        if (i > 0) {
-          const contentChildren = this.getEditableChildren(page);
-          const isUserOnThisPage = sel && sel.anchorNode && page.contains(sel.anchorNode);
-          if (contentChildren.length === 0 && !isUserOnThisPage) {
-            page.remove();
-            pages.splice(i, 1);
-            i--;
-          }
+        if (sec.hasManualBreakAfter) {
+          curPage.setAttribute('data-manual-break', 'true');
+          pageCursor++;
         }
       }
 
+      // Kullanılmayan fazla sayfaları temizle (en az 1 sayfa kalır)
+      const lastBodyPageIdx = Math.max(0, pageCursor);
+      for (let p = pagePool.length - 1; p > lastBodyPageIdx; p--) {
+        pagePool[p].remove();
+        pagePool.pop();
+      }
+
       // 5. Kilitli Şablon Alt Bloğu (İmza / Ekler / Dağıtım / Olur) Bölüm Bazlı Akış & Taşma Kontrolü
-      pages = Array.from(this.editable.querySelectorAll<HTMLElement>(':scope > .rye-page'));
+      pages = pagePool;
       this.bottomOverflowedToNewPage = false;
 
       if (isTplActive && this.templateSpec && this.templateSpec.bottomHtml.trim() && pages.length > 0) {
@@ -929,7 +1404,6 @@ export class PaginationManager {
         if (isTplActive && this.templateSpec) {
           const opts = this.templateSpec.options;
 
-          // Üstbilgi (Gizlilik)
           const showHeader = Boolean(this.templateSpec.headerHtml.trim()) && (pageNum > 1 || opts.displayHeaderOnFirstPage);
           let hdrEl = p.querySelector<HTMLElement>(':scope > .rye-tpl-page-header');
           if (showHeader) {
@@ -943,7 +1417,6 @@ export class PaginationManager {
             hdrEl.remove();
           }
 
-          // Sabit Altbilgi (e-İmza + Adres + Bilgi İçin + Sayfa X/Y)
           const showFooter = Boolean(this.templateSpec.footerHtml.trim()) && (!opts.footerOnlyOnLastPage || pageNum === totalPages);
           let ftrEl = p.querySelector<HTMLElement>(':scope > .rye-tpl-page-footer');
           if (showFooter) {
@@ -974,33 +1447,72 @@ export class PaginationManager {
           badge.style.display = 'none';
         } else {
           badge.style.display = '';
-          // Yönetmelik 27. Madde: Çok sayfalı belgelerde sayfanın ortasında '1/11' şeklinde belirtilir
           badge.textContent = totalPages > 1 ? `${pageNum}/${totalPages}` : '';
         }
       });
 
-      // Seçimi veya imleci tekrar odakla (Seçim kaybını önler)
-      if (savedRangeData && savedRangeData.startContainer.isConnected && savedRangeData.endContainer.isConnected && sel) {
-        try {
-          const range = document.createRange();
-          const maxStart = savedRangeData.startContainer.nodeType === Node.TEXT_NODE
-            ? (savedRangeData.startContainer.textContent?.length || 0)
-            : savedRangeData.startContainer.childNodes.length;
-          const maxEnd = savedRangeData.endContainer.nodeType === Node.TEXT_NODE
-            ? (savedRangeData.endContainer.textContent?.length || 0)
-            : savedRangeData.endContainer.childNodes.length;
-
-          range.setStart(savedRangeData.startContainer, Math.min(savedRangeData.startOffset, maxStart));
-          range.setEnd(savedRangeData.endContainer, Math.min(savedRangeData.endOffset, maxEnd));
-
-          if (savedRangeData.collapsed) {
-            range.collapse(true);
+      // 7. İmleç / seçim konumunu mantıksal karakter ofsetinden geri yükle
+      let restoredRange: Range | null = null;
+      if (sel && savedRawRange) {
+        if (!isEditingEkIcerik && savedLogicalStart) {
+          const startPt = this.resolveLogicalEndpoint(savedLogicalStart.headEl, savedLogicalStart.charOffset);
+          const endPt =
+            savedRawRange.collapsed || !savedLogicalEnd
+              ? startPt
+              : this.resolveLogicalEndpoint(savedLogicalEnd.headEl, savedLogicalEnd.charOffset);
+          if (startPt && endPt && startPt.node.isConnected && endPt.node.isConnected) {
+            try {
+              const range = document.createRange();
+              range.setStart(startPt.node, startPt.offset);
+              range.setEnd(endPt.node, endPt.offset);
+              if (savedRawRange.collapsed) {
+                range.collapse(true);
+              }
+              sel.removeAllRanges();
+              sel.addRange(range);
+              restoredRange = range;
+            } catch {}
           }
+        }
 
-          sel.removeAllRanges();
-          sel.addRange(range);
-        } catch {
-          // Konum korunamadıysa sessizce geç
+        if (!restoredRange && savedRawRange.startContainer.isConnected && savedRawRange.endContainer.isConnected) {
+          try {
+            const range = document.createRange();
+            const maxStart = savedRawRange.startContainer.nodeType === Node.TEXT_NODE
+              ? (savedRawRange.startContainer.textContent?.length || 0)
+              : savedRawRange.startContainer.childNodes.length;
+            const maxEnd = savedRawRange.endContainer.nodeType === Node.TEXT_NODE
+              ? (savedRawRange.endContainer.textContent?.length || 0)
+              : savedRawRange.endContainer.childNodes.length;
+
+            range.setStart(savedRawRange.startContainer, Math.min(savedRawRange.startOffset, maxStart));
+            range.setEnd(savedRawRange.endContainer, Math.min(savedRawRange.endOffset, maxEnd));
+            if (savedRawRange.collapsed) {
+              range.collapse(true);
+            }
+            sel.removeAllRanges();
+            sel.addRange(range);
+            restoredRange = range;
+          } catch {}
+        }
+      }
+
+      // 8. Scroll kaymasını engelle; yalnızca imleç yeni bir sayfaya geçtiyse görünür alanda tut
+      if (scrollArea) {
+        scrollArea.scrollTop = savedScrollTop;
+        scrollArea.scrollLeft = savedScrollLeft;
+        if (restoredRange && restoredRange.collapsed && document.activeElement === this.editable) {
+          try {
+            const caretRect = restoredRange.getBoundingClientRect();
+            const saRect = scrollArea.getBoundingClientRect();
+            if (caretRect.height > 0 && saRect.height > 0) {
+              if (caretRect.bottom > saRect.bottom - 24) {
+                scrollArea.scrollTop += caretRect.bottom - (saRect.bottom - 40);
+              } else if (caretRect.top < saRect.top + 24) {
+                scrollArea.scrollTop -= (saRect.top + 40) - caretRect.top;
+              }
+            }
+          } catch {}
         }
       }
 
@@ -1018,24 +1530,45 @@ export class PaginationManager {
     return page;
   }
 
+  private isCaretAtTrueBlockEdge(block: HTMLElement, range: Range, edge: 'start' | 'end'): boolean {
+    if (!range.collapsed || !block.contains(range.startContainer)) return false;
+    try {
+      const testRange = document.createRange();
+      testRange.selectNodeContents(block);
+      if (edge === 'start') {
+        testRange.setEnd(range.startContainer, range.startOffset);
+      } else {
+        testRange.setStart(range.endContainer, range.endOffset);
+      }
+      if (testRange.toString().replace(/[\u200B\uFEFF]/g, '').length > 0) {
+        return false;
+      }
+      const frag = testRange.cloneContents();
+      return !frag.querySelector('img, table, hr');
+    } catch {
+      return false;
+    }
+  }
+
   private handleBackspace(e: KeyboardEvent): void {
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return;
 
-    const anchor = sel.anchorNode;
+    const range = sel.getRangeAt(0);
+    const anchor = range.startContainer;
     if (!anchor) return;
 
     const currentBlock = anchor.nodeType === Node.ELEMENT_NODE
       ? (anchor as HTMLElement)
       : anchor.parentElement;
 
-    if (!currentBlock) return;
+    if (!currentBlock || currentBlock.closest('[data-rye-ek-icerik-editable="true"]')) return;
 
     const currentPage = currentBlock.closest('.rye-page') as HTMLElement;
     if (!currentPage) return;
 
     const pageNum = parseInt(currentPage.getAttribute('data-page') || '1', 10);
-    if (pageNum <= 1) return; // İlk sayfadaysa normal silme çalışır
+    if (pageNum <= 1) return;
 
     let topBlock: HTMLElement | null = currentBlock;
     while (topBlock && topBlock.parentElement !== currentPage && topBlock.parentElement !== this.editable) {
@@ -1044,45 +1577,175 @@ export class PaginationManager {
 
     if (!topBlock || topBlock.parentElement !== currentPage) return;
 
-    // İkinci veya sonraki sayfanın ilk düzenlenebilir elemanının en başındaysa
     const firstContentBlock = this.getEditableChildren(currentPage)[0];
+    // KRİTİK: sel.anchorOffset === 0 iç içe <span> başında da 0 olduğu için gerçek blok başlangıcını doğrula!
+    if (topBlock !== firstContentBlock || !this.isCaretAtTrueBlockEdge(topBlock, range, 'start')) {
+      return;
+    }
 
-    if (topBlock === firstContentBlock && sel.anchorOffset === 0) {
-      const prevPage = currentPage.previousElementSibling as HTMLElement;
-      if (prevPage && prevPage.classList.contains('rye-page')) {
-        e.preventDefault();
+    const prevPage = currentPage.previousElementSibling as HTMLElement;
+    if (!prevPage || !prevPage.classList.contains('rye-page')) return;
 
-        // Manuel sayfa sonu işaretini kaldır (sayfaların sorunsuz birleşmesini sağlar)
-        prevPage.removeAttribute('data-manual-break');
+    const prevContentChildren = this.getEditableChildren(prevPage);
+    const lastBlockPrev = prevContentChildren[prevContentChildren.length - 1] as HTMLElement | undefined;
+    if (!lastBlockPrev) return;
 
-        // Önceki sayfanın son düzenlenebilir elemanını bul ve imleci oraya taşı
-        const prevContentChildren = this.getEditableChildren(prevPage);
-        const lastBlockPrev = prevContentChildren[prevContentChildren.length - 1] as HTMLElement;
+    e.preventDefault();
+    prevPage.removeAttribute('data-manual-break');
 
-        if (lastBlockPrev) {
-          // İçeriği birleştir veya taşı
-          if (topBlock.textContent?.trim() === '') {
-            topBlock.remove();
-          } else if (topBlock.getAttribute('data-rye-split-cont') === 'true') {
-            while (topBlock.firstChild) {
-              lastBlockPrev.appendChild(topBlock.firstChild);
-            }
-            topBlock.remove();
-          } else {
-            this.insertEditableBeforeTail(prevPage, topBlock, false);
-          }
-
-          // İmleci önceki bloğun sonuna koy
-          const range = document.createRange();
-          range.selectNodeContents(lastBlockPrev);
-          range.collapse(false);
-          sel.removeAllRanges();
-          sel.addRange(range);
-
-          this.repaginate();
+    if (topBlock.getAttribute('data-rye-split-cont') === 'true' && this.isSplittableTextBlock(lastBlockPrev)) {
+      // Otomatik bölünmüş paragrafın başındayken Backspace önceki sayfanın son karakterini silmeli
+      const prevInfo = this.collectSplitSegments(lastBlockPrev);
+      if (prevInfo.totalLen > 0) {
+        const delStart = this.resolveGlobalPos(prevInfo.segments, prevInfo.totalLen - 1);
+        const delEnd = this.resolveGlobalPos(prevInfo.segments, prevInfo.totalLen);
+        if (delStart && delEnd) {
+          try {
+            const delRange = document.createRange();
+            delRange.setStart(delStart.node, delStart.offset);
+            delRange.setEnd(delEnd.node, delEnd.offset);
+            delRange.deleteContents();
+          } catch {}
         }
       }
+      const afterDelInfo = this.collectSplitSegments(lastBlockPrev);
+      const caretPt = this.resolveGlobalPos(afterDelInfo.segments, afterDelInfo.totalLen);
+      if (caretPt) {
+        const newR = document.createRange();
+        newR.setStart(caretPt.node, caretPt.offset);
+        newR.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(newR);
+      }
+      this.repaginate();
+      this.editable.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
     }
+
+    // Ayrı bir paragrafın başındayken Backspace iki paragrafı birleşim noktasında birleştirmeli
+    const prevInfo = this.collectSplitSegments(lastBlockPrev);
+    const joinOffset = prevInfo.totalLen;
+
+    if ((topBlock.textContent || '').trim() === '' && !topBlock.querySelector('img, table')) {
+      topBlock.remove();
+    } else if (this.isSplittableTextBlock(lastBlockPrev) && this.isSplittableTextBlock(topBlock)) {
+      const onlyBr = lastBlockPrev.children.length === 1 && lastBlockPrev.children[0].tagName === 'BR' && !lastBlockPrev.textContent;
+      if (onlyBr) {
+        lastBlockPrev.innerHTML = '';
+      }
+      while (topBlock.firstChild) {
+        lastBlockPrev.appendChild(topBlock.firstChild);
+      }
+      topBlock.remove();
+    } else {
+      this.insertEditableBeforeTail(prevPage, topBlock, false);
+    }
+
+    const mergedInfo = this.collectSplitSegments(lastBlockPrev);
+    const joinPt = mergedInfo.totalLen > 0
+      ? this.resolveGlobalPos(mergedInfo.segments, Math.min(joinOffset, mergedInfo.totalLen))
+      : { node: lastBlockPrev, offset: 0 };
+
+    if (joinPt) {
+      try {
+        const newR = document.createRange();
+        newR.setStart(joinPt.node, joinPt.offset);
+        newR.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(newR);
+      } catch {}
+    }
+
+    this.repaginate();
+    this.editable.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  private handleDelete(e: KeyboardEvent): void {
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return;
+
+    const range = sel.getRangeAt(0);
+    const anchor = range.endContainer;
+    if (!anchor) return;
+
+    const currentBlock = anchor.nodeType === Node.ELEMENT_NODE
+      ? (anchor as HTMLElement)
+      : anchor.parentElement;
+
+    if (!currentBlock || currentBlock.closest('[data-rye-ek-icerik-editable="true"]')) return;
+
+    const currentPage = currentBlock.closest('.rye-page') as HTMLElement;
+    if (!currentPage) return;
+
+    const nextPage = currentPage.nextElementSibling as HTMLElement | null;
+    if (!nextPage || !nextPage.classList.contains('rye-page')) return;
+
+    let topBlock: HTMLElement | null = currentBlock;
+    while (topBlock && topBlock.parentElement !== currentPage && topBlock.parentElement !== this.editable) {
+      topBlock = topBlock.parentElement;
+    }
+    if (!topBlock || topBlock.parentElement !== currentPage) return;
+
+    const curEditables = this.getEditableChildren(currentPage);
+    const lastContentBlock = curEditables[curEditables.length - 1];
+    if (topBlock !== lastContentBlock || !this.isCaretAtTrueBlockEdge(topBlock, range, 'end')) {
+      return;
+    }
+
+    const firstNextBlock = this.getEditableChildren(nextPage)[0];
+    if (!firstNextBlock) return;
+
+    e.preventDefault();
+    currentPage.removeAttribute('data-manual-break');
+
+    const curInfo = this.collectSplitSegments(topBlock);
+    const joinOffset = curInfo.totalLen;
+
+    if (firstNextBlock.getAttribute('data-rye-split-cont') === 'true' && this.isSplittableTextBlock(topBlock)) {
+      const nextInfo = this.collectSplitSegments(firstNextBlock);
+      if (nextInfo.totalLen > 0) {
+        const delStart = this.resolveGlobalPos(nextInfo.segments, 0);
+        const delEnd = this.resolveGlobalPos(nextInfo.segments, 1);
+        if (delStart && delEnd) {
+          try {
+            const delRange = document.createRange();
+            delRange.setStart(delStart.node, delStart.offset);
+            delRange.setEnd(delEnd.node, delEnd.offset);
+            delRange.deleteContents();
+          } catch {}
+        }
+      }
+    } else if (this.isSplittableTextBlock(topBlock) && this.isSplittableTextBlock(firstNextBlock)) {
+      const onlyBr = topBlock.children.length === 1 && topBlock.children[0].tagName === 'BR' && !topBlock.textContent;
+      if (onlyBr) {
+        topBlock.innerHTML = '';
+      }
+      if ((firstNextBlock.textContent || '').trim() === '' && !firstNextBlock.querySelector('img, table')) {
+        firstNextBlock.remove();
+      } else {
+        while (firstNextBlock.firstChild) {
+          topBlock.appendChild(firstNextBlock.firstChild);
+        }
+        firstNextBlock.remove();
+      }
+    }
+
+    const updatedInfo = this.collectSplitSegments(topBlock);
+    const caretPt = updatedInfo.totalLen > 0
+      ? this.resolveGlobalPos(updatedInfo.segments, Math.min(joinOffset, updatedInfo.totalLen))
+      : { node: topBlock, offset: 0 };
+    if (caretPt) {
+      try {
+        const newR = document.createRange();
+        newR.setStart(caretPt.node, caretPt.offset);
+        newR.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(newR);
+      } catch {}
+    }
+
+    this.repaginate();
+    this.editable.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   notifyCurrentPage(): void {
@@ -1144,6 +1807,9 @@ export class PaginationManager {
       children.forEach((node) => {
         if (node.nodeType === Node.ELEMENT_NODE) {
           const el = node as HTMLElement;
+          el.removeAttribute('data-rye-split-src');
+          el.removeAttribute('data-rye-split-id');
+          el.removeAttribute('data-rye-split-of');
           if (el.getAttribute('data-rye-split-cont') === 'true') {
             const prev = result.lastElementChild as HTMLElement | null;
             if (prev && !prev.classList.contains('rye-page-break') && this.isSplittableTextBlock(prev)) {

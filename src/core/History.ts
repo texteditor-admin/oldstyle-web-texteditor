@@ -69,10 +69,6 @@ export class HistoryManager {
     } else {
       this.index++;
     }
-
-    if (this.onChangeCallback) {
-      this.onChangeCallback();
-    }
   }
 
   canUndo(): boolean {
