@@ -2003,12 +2003,6 @@
   min-height: 0 !important;
 }
 
-.modal.bootstrap-dialog.rye-olgu-fullscreen-modal #ebys-belge-pdf {
-  flex: 1 1 auto !important;
-  height: 100% !important;
-  min-height: 0 !important;
-}
-
 .modal.bootstrap-dialog.rye-olgu-fullscreen-modal .modal-footer {
   padding: 8px 16px !important;
   flex: 0 0 auto !important;

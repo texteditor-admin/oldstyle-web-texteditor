@@ -47,6 +47,7 @@ export class CKEditorInstanceShim {
   private attrObserver: MutationObserver | null = null;
   private templateBridge: OlguBridgeHandle | null = null;
   private fullscreenModalEl: HTMLElement | null = null;
+  private fullscreenObserver: MutationObserver | null = null;
 
   constructor(element: HTMLElement, name: string, userConfig: any = {}) {
     this.element = element;
@@ -110,14 +111,44 @@ export class CKEditorInstanceShim {
     this.container = (this.editor as any).container || element.nextElementSibling as HTMLElement;
 
     // Özel yükseklik tanımlıysa uygula (userConfig.height veya CKEDITOR.config.height)
-    // Not: "Düzenle..." (editor1ebyspdf / editor2ebyspdf) modalı tam ekran açıldığı için
-    // Olgu'nun sabit 500px yüksekliğini dayatma; modalı tam ekran sınıfıyla genişlet.
+    // Not: "Düzenle..." / "İçerik Düzenle" (editor1ebyspdf / editor2ebyspdf) açıldığında
+    // modalı YALNIZCA editör paneli görünürken (isEdit === true) tam ekran yap;
+    // PDF Önizleme modunda (#ebys-belge-pdf görünürken) orijinal Olgu modalına dokunma!
     const isPdfModalEditor = name === 'editor1ebyspdf' || name === 'editor2ebyspdf';
     if (isPdfModalEditor) {
       const modalEl = element.closest<HTMLElement>('.modal.bootstrap-dialog');
+      const portletEl = element.closest<HTMLElement>('.portlet');
       if (modalEl) {
-        modalEl.classList.add('rye-olgu-fullscreen-modal');
         this.fullscreenModalEl = modalEl;
+        const syncFullscreenState = () => {
+          if (this.status === 'destroyed') return;
+          const pdfPane = modalEl.querySelector<HTMLElement>('#ebys-belge-pdf');
+          const isPdfPreviewVisible = Boolean(
+            pdfPane &&
+            pdfPane.style.display !== 'none' &&
+            this.window.getComputedStyle(pdfPane).display !== 'none'
+          );
+          const isEditorPortletHidden = Boolean(
+            portletEl &&
+            (portletEl.style.display === 'none' || this.window.getComputedStyle(portletEl).display === 'none')
+          );
+          const shouldBeFullscreen = !isPdfPreviewVisible && !isEditorPortletHidden;
+          modalEl.classList.toggle('rye-olgu-fullscreen-modal', shouldBeFullscreen);
+        };
+
+        syncFullscreenState();
+
+        if (typeof MutationObserver !== 'undefined') {
+          const obs = new MutationObserver(() => syncFullscreenState());
+          if (portletEl) {
+            obs.observe(portletEl, { attributes: true, attributeFilter: ['style', 'class'] });
+          }
+          const pdfPane = modalEl.querySelector<HTMLElement>('#ebys-belge-pdf');
+          if (pdfPane) {
+            obs.observe(pdfPane, { attributes: true, attributeFilter: ['style', 'class'] });
+          }
+          this.fullscreenObserver = obs;
+        }
       }
     }
 
@@ -255,6 +286,8 @@ export class CKEditorInstanceShim {
     this.templateBridge = null;
     this.attrObserver?.disconnect();
     this.attrObserver = null;
+    this.fullscreenObserver?.disconnect();
+    this.fullscreenObserver = null;
     if (this.fullscreenModalEl) {
       const modalEl = this.fullscreenModalEl;
       this.fullscreenModalEl = null;
