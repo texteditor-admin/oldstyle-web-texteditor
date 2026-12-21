@@ -1710,7 +1710,7 @@
 .rye-editable.rye-template-active .rye-page {
   padding-top: var(--rye-tpl-pad-top, 12mm);
   padding-right: var(--rye-tpl-pad-right, 15.12mm);
-  padding-bottom: var(--rye-tpl-pad-bottom, 38.8mm);
+  padding-bottom: var(--rye-tpl-pad-bottom, 41.5mm);
   padding-left: var(--rye-tpl-pad-left, 14.12mm);
   text-align: var(--rye-tpl-p-align, justify);
   line-height: var(--rye-tpl-line-height, 1.25);
