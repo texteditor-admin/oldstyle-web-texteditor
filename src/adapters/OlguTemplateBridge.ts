@@ -24,26 +24,120 @@ const BIRIM_CACHE_TTL_MS = 300_000;
 const BIRIM_CACHE = new Map<string, { fetchedAt: number; birim: any | null }>();
 const BIRIM_INFLIGHT = new Map<string, Promise<any | null>>();
 
+const EKLER_CACHE_TTL_MS = 30_000;
+const EKLER_CACHE = new Map<string, { fetchedAt: number; ekler: any[] }>();
+const EKLER_INFLIGHT = new Set<string>();
+
 function installBelgeDetayNetworkListener(): void {
   if (typeof window === 'undefined') return;
   const win = window as any;
   if (win.__OLDSTYLE_BELGE_XHR_HOOKED__) return;
   win.__OLDSTYLE_BELGE_XHR_HOOKED__ = true;
 
-  const handleBelgePayload = (raw: any) => {
+  const extractQueryParam = (url: string, key: string): string => {
+    const m = new RegExp(`[?&]${key}=([^&#]*)`, 'i').exec(url);
+    return m ? decodeURIComponent(m[1]) : '';
+  };
+
+  const handleBelgePayload = (raw: any, reqUrl: string) => {
     try {
       const obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
       const belgeObj = obj && typeof obj === 'object' ? (obj.Data && typeof obj.Data === 'object' ? obj.Data : obj) : null;
       if (
-        belgeObj &&
-        typeof belgeObj === 'object' &&
-        (Array.isArray(belgeObj.BelgeOnaylari) ||
+        !belgeObj ||
+        typeof belgeObj !== 'object' ||
+        !(
+          Array.isArray(belgeObj.BelgeOnaylari) ||
           Array.isArray(belgeObj.BelgeIlgileri) ||
+          Array.isArray(belgeObj.BelgeEkleri) ||
           typeof belgeObj.IcerikString === 'string' ||
-          typeof belgeObj.Konu === 'string')
+          typeof belgeObj.Konu === 'string'
+        )
       ) {
-        win.__OLDSTYLE_LAST_BELGE_DETAY__ = belgeObj;
-        win.dispatchEvent(new CustomEvent('oldstyle:olgu-belge-detay'));
+        return;
+      }
+
+      const belgeId = String(belgeObj.Id || belgeObj.BelgeId || extractQueryParam(reqUrl, 'belgeId') || '').trim();
+      const birimId = String(belgeObj.BirimId || extractQueryParam(reqUrl, 'birimId') || '').trim();
+      const eklerRequested = !/eklerOkunsunMu=false/i.test(reqUrl);
+
+      if (eklerRequested && Array.isArray(belgeObj.BelgeEkleri) && belgeId) {
+        EKLER_CACHE.set(belgeId, { fetchedAt: Date.now(), ekler: belgeObj.BelgeEkleri });
+      }
+
+      // pdfOnIzleDuzenle isteği eklerOkunsunMu=false ile geldiyse mevcut önbellekten ekle veya hafif ekler sorgusu at
+      const prevDetay = win.__OLDSTYLE_LAST_BELGE_DETAY__;
+      const hasEkler = Array.isArray(belgeObj.BelgeEkleri) && belgeObj.BelgeEkleri.length > 0;
+      if (!hasEkler && belgeId) {
+        const cached = EKLER_CACHE.get(belgeId);
+        if (cached && Date.now() - cached.fetchedAt <= EKLER_CACHE_TTL_MS) {
+          belgeObj.BelgeEkleri = cached.ekler;
+        } else if (
+          prevDetay &&
+          String(prevDetay.Id || prevDetay.BelgeId || '') === belgeId &&
+          Array.isArray(prevDetay.BelgeEkleri) &&
+          prevDetay.BelgeEkleri.length > 0
+        ) {
+          belgeObj.BelgeEkleri = prevDetay.BelgeEkleri;
+        }
+      }
+
+      // Hafif ekler-only yanıtı geldiyse mevcut belge detayının üstüne sadece BelgeEkleri'ni birleştir
+      const isEklerOnlyFollowup = /__oldstyleEklerOnly=1/i.test(reqUrl);
+      if (isEklerOnlyFollowup) {
+        if (belgeId && Array.isArray(belgeObj.BelgeEkleri)) {
+          EKLER_CACHE.set(belgeId, { fetchedAt: Date.now(), ekler: belgeObj.BelgeEkleri });
+          if (prevDetay && String(prevDetay.Id || prevDetay.BelgeId || '') === belgeId) {
+            prevDetay.BelgeEkleri = belgeObj.BelgeEkleri;
+          } else {
+            win.__OLDSTYLE_LAST_BELGE_DETAY__ = belgeObj;
+          }
+          win.dispatchEvent(new CustomEvent('oldstyle:olgu-belge-detay'));
+        }
+        return;
+      }
+
+      if (belgeId && !belgeObj.Id) {
+        belgeObj.Id = Number(belgeId) || belgeId;
+      }
+      win.__OLDSTYLE_LAST_BELGE_DETAY__ = belgeObj;
+      win.dispatchEvent(new CustomEvent('oldstyle:olgu-belge-detay'));
+
+      // eklerOkunsunMu=false ile açılan "İçerik Düzenle" penceresinde Ekler listesini arka planda çek
+      if (
+        !eklerRequested &&
+        belgeId &&
+        (!Array.isArray(belgeObj.BelgeEkleri) || belgeObj.BelgeEkleri.length === 0) &&
+        !EKLER_INFLIGHT.has(belgeId) &&
+        typeof win.jQuery?.ajax === 'function'
+      ) {
+        const cached = EKLER_CACHE.get(belgeId);
+        if (!cached || Date.now() - cached.fetchedAt > EKLER_CACHE_TTL_MS) {
+          EKLER_INFLIGHT.add(belgeId);
+          const ekUrl =
+            `/api/ebys/belgeyiayrintilioku?belgeId=${encodeURIComponent(belgeId)}` +
+            `&bilesenlerOkunsunMu=false&iceriklerOkunsunMu=false&eklerOkunsunMu=true` +
+            (birimId ? `&birimId=${encodeURIComponent(birimId)}` : '') +
+            `&__oldstyleEklerOnly=1`;
+          try {
+            const req = win.jQuery.ajax({
+              url: ekUrl,
+              type: 'GET',
+              dataType: 'json',
+              cache: false
+            });
+            const cleanup = () => EKLER_INFLIGHT.delete(belgeId);
+            if (typeof req?.always === 'function') {
+              req.always(cleanup);
+            } else if (typeof req?.finally === 'function') {
+              req.finally(cleanup);
+            } else {
+              cleanup();
+            }
+          } catch {
+            EKLER_INFLIGHT.delete(belgeId);
+          }
+        }
       }
     } catch {}
   };
@@ -68,9 +162,9 @@ function installBelgeDetayNetworkListener(): void {
             this.addEventListener('load', function (this: XMLHttpRequest) {
               if (this.status >= 200 && this.status < 300) {
                 if (this.responseType === '' || this.responseType === 'text') {
-                  handleBelgePayload(this.responseText);
+                  handleBelgePayload(this.responseText, reqUrl);
                 } else if (this.response) {
-                  handleBelgePayload(this.response);
+                  handleBelgePayload(this.response, reqUrl);
                 }
               }
             });
@@ -479,8 +573,9 @@ export function extractOlguDocumentData(
 
   // İlgiler (#belgeDuzenle-ilgiler-table)
   const ilgiLines: string[] = [];
+  const rawDsIlgiler = modelCtx?.dtsIlgiler?.data ? modelCtx.dtsIlgiler.data() : null;
   const dsIlgiler =
-    (modelCtx?.dtsIlgiler?.data ? modelCtx.dtsIlgiler.data() : null) ||
+    (rawDsIlgiler && rawDsIlgiler.length > 0 ? rawDsIlgiler : null) ||
     (Array.isArray(belge?.BelgeIlgileri) ? belge.BelgeIlgileri.filter((r: any) => !r?.SilinmisMi) : null);
   if (dsIlgiler && dsIlgiler.length > 0) {
     for (let i = 0; i < dsIlgiler.length; i++) {
@@ -503,14 +598,15 @@ export function extractOlguDocumentData(
 
   // Ekler (#belgeDuzenle-ekler-table)
   const ekLines: string[] = [];
+  const rawDsEkler = modelCtx?.dtsEkler?.data ? modelCtx.dtsEkler.data() : null;
   const dsEkler =
-    (modelCtx?.dtsEkler?.data ? modelCtx.dtsEkler.data() : null) ||
+    (rawDsEkler && rawDsEkler.length > 0 ? rawDsEkler : null) ||
     (Array.isArray(belge?.BelgeEkleri) ? belge.BelgeEkleri.filter((r: any) => !r?.SilinmisMi) : null);
   if (dsEkler && dsEkler.length > 0) {
     for (let i = 0; i < dsEkler.length; i++) {
       const row = dsEkler[i];
       const sira = row.SiraNo || i + 1;
-      const tanim = (row.Tanim || '').trim();
+      const tanim = (row.Tanim || row.Aciklama || '').trim();
       if (tanim) ekLines.push(`${escapeHtml(String(sira))}- ${escapeHtml(tanim)}`);
     }
   } else {
@@ -532,8 +628,9 @@ export function extractOlguDocumentData(
     neden: string;
   }
   const dagitimList: DagitimRow[] = [];
+  const rawDsDagitim = modelCtx?.dtsDagitimlar?.data ? modelCtx.dtsDagitimlar.data() : null;
   const dsDagitim =
-    (modelCtx?.dtsDagitimlar?.data ? modelCtx.dtsDagitimlar.data() : null) ||
+    (rawDsDagitim && rawDsDagitim.length > 0 ? rawDsDagitim : null) ||
     (Array.isArray(belge?.BelgeDagitimlari) ? belge.BelgeDagitimlari.filter((r: any) => !r?.SilinmisMi) : null);
   if (dsDagitim && dsDagitim.length > 0) {
     for (let i = 0; i < dsDagitim.length; i++) {
@@ -584,8 +681,9 @@ export function extractOlguDocumentData(
   const olurlar: string[] = [];
   const paraflar: string[] = [];
 
+  const rawDsOnay = modelCtx?.dsBelgeOnaylari?.data ? modelCtx.dsBelgeOnaylari.data() : null;
   const dsOnay =
-    (modelCtx?.dsBelgeOnaylari?.data ? modelCtx.dsBelgeOnaylari.data() : null) ||
+    (rawDsOnay && rawDsOnay.length > 0 ? rawDsOnay : null) ||
     (Array.isArray(belge?.BelgeOnaylari) ? belge.BelgeOnaylari : null);
   if (dsOnay && dsOnay.length > 0) {
     for (let i = 0; i < dsOnay.length; i++) {
