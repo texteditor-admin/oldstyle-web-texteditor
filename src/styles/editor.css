@@ -1920,4 +1920,99 @@
   }
 }
 
+/* ==========================================================================
+   OLGU EBYS "DÜZENLE..." (editor1ebyspdf / editor2ebyspdf) TAM EKRAN MODALI
+   ========================================================================== */
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal {
+  padding: 0 !important;
+  overflow: hidden !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal > .modal-dialog {
+  width: 98vw !important;
+  max-width: 98vw !important;
+  height: 96vh !important;
+  margin: 2vh auto !important;
+  padding: 0 !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .modal-content {
+  height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .modal-header {
+  padding: 8px 16px !important;
+  flex: 0 0 auto !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .modal-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  padding: 6px 10px !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .bootstrap-dialog-body,
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .bootstrap-dialog-message,
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .bootstrap-dialog-message > .row,
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .bootstrap-dialog-message > .row > .col-md-12,
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .form-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  display: flex !important;
+  flex-direction: column !important;
+  margin: 0 !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .portlet {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  margin-bottom: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .portlet-title {
+  flex: 0 0 auto !important;
+  min-height: 36px !important;
+  padding: 4px 10px !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .portlet-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  padding: 4px !important;
+  display: flex !important;
+  flex-direction: column !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .portlet[style*="display: none"],
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .portlet-body[style*="display: none"],
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal #ebys-belge-pdf[style*="display: none"] {
+  display: none !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .rye-container {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  min-height: 0 !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal #ebys-belge-pdf {
+  flex: 1 1 auto !important;
+  height: 100% !important;
+  min-height: 0 !important;
+}
+
+.modal.bootstrap-dialog.rye-olgu-fullscreen-modal .modal-footer {
+  padding: 8px 16px !important;
+  flex: 0 0 auto !important;
+}
+
+
 

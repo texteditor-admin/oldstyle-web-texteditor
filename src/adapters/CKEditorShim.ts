@@ -46,6 +46,7 @@ export class CKEditorInstanceShim {
   private isDirtyFlag: boolean = false;
   private attrObserver: MutationObserver | null = null;
   private templateBridge: OlguBridgeHandle | null = null;
+  private fullscreenModalEl: HTMLElement | null = null;
 
   constructor(element: HTMLElement, name: string, userConfig: any = {}) {
     this.element = element;
@@ -109,7 +110,20 @@ export class CKEditorInstanceShim {
     this.container = (this.editor as any).container || element.nextElementSibling as HTMLElement;
 
     // Özel yükseklik tanımlıysa uygula (userConfig.height veya CKEDITOR.config.height)
-    const effectiveHeight = userConfig.height !== undefined ? userConfig.height : globalCfg.height;
+    // Not: "Düzenle..." (editor1ebyspdf / editor2ebyspdf) modalı tam ekran açıldığı için
+    // Olgu'nun sabit 500px yüksekliğini dayatma; modalı tam ekran sınıfıyla genişlet.
+    const isPdfModalEditor = name === 'editor1ebyspdf' || name === 'editor2ebyspdf';
+    if (isPdfModalEditor) {
+      const modalEl = element.closest<HTMLElement>('.modal.bootstrap-dialog');
+      if (modalEl) {
+        modalEl.classList.add('rye-olgu-fullscreen-modal');
+        this.fullscreenModalEl = modalEl;
+      }
+    }
+
+    const effectiveHeight = !isPdfModalEditor
+      ? (userConfig.height !== undefined ? userConfig.height : globalCfg.height)
+      : undefined;
     if (effectiveHeight !== undefined && effectiveHeight !== null && this.container) {
       this.container.style.height = typeof effectiveHeight === 'number'
         ? `${effectiveHeight}px`
@@ -241,6 +255,16 @@ export class CKEditorInstanceShim {
     this.templateBridge = null;
     this.attrObserver?.disconnect();
     this.attrObserver = null;
+    if (this.fullscreenModalEl) {
+      const modalEl = this.fullscreenModalEl;
+      this.fullscreenModalEl = null;
+      const otherName = this.name === 'editor1ebyspdf' ? 'editor2ebyspdf' : 'editor1ebyspdf';
+      const winCheck = window as any;
+      const otherActive = winCheck.CKEDITOR?.instances?.[otherName];
+      if (!otherActive || otherActive.status === 'destroyed') {
+        modalEl.classList.remove('rye-olgu-fullscreen-modal');
+      }
+    }
     if (!noUpdate) {
       this.updateElement();
     }
