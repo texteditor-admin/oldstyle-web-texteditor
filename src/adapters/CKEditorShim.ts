@@ -145,7 +145,11 @@ export class CKEditorInstanceShim {
       name === 'editor1ebyspdf'
     );
     if (isOlguContext && !name.startsWith('html_template_')) {
-      this.templateBridge = attachOlguTemplateBridge(this.editor, element, name);
+      try {
+        this.templateBridge = attachOlguTemplateBridge(this.editor, element, name);
+      } catch (err) {
+        console.warn('[CKEditorShim] OlguTemplateBridge başlatılamadı:', err);
+      }
     }
 
     // Değişiklik dinleyicisi

@@ -373,6 +373,33 @@ function fetchOlguServerTemplate(templateId: string): Promise<OlguDynamicServerT
   return promise;
 }
 
+function toSafeText(value: any): string {
+  if (value === null || value === undefined) return '';
+  if (value instanceof Date) {
+    return formatOlguDate(value);
+  }
+  return String(value).trim();
+}
+
+function formatOlguDate(value: any): string {
+  if (value === null || value === undefined || value === '') return '';
+  if (value instanceof Date) {
+    if (isNaN(value.getTime())) return '';
+    const dd = String(value.getDate()).padStart(2, '0');
+    const mm = String(value.getMonth() + 1).padStart(2, '0');
+    const yyyy = value.getFullYear();
+    return `${dd}.${mm}.${yyyy}`;
+  }
+  const str = String(value).trim();
+  if (!str) return '';
+  // ISO tarih biçimi (örn. 2026-12-18T00:00:00) geldiyse dd.MM.yyyy formatına çevir
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$/.exec(str);
+  if (isoMatch) {
+    return `${isoMatch[3]}.${isoMatch[2]}.${isoMatch[1]}`;
+  }
+  return str;
+}
+
 function escapeHtml(str: string): string {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -526,13 +553,13 @@ export function extractOlguDocumentData(
   const belgeTuruEl =
     scopeRoot.querySelector('[data-bind*="belge.BelgeTuru.Tanim"]') ||
     doc.querySelector('[data-bind*="belge.BelgeTuru.Tanim"]');
-  const belgeTuru = (
+  const belgeTuru = toSafeText(
     belge?.BelgeTuru?.Tanim ||
     belge?.BelgeTuruTanimi ||
     belge?.BirimBelgeTuru?.Tanim ||
     belgeTuruEl?.textContent ||
     ''
-  ).trim();
+  );
 
   // Sayı / Tarih / Konu
   const sayiInput =
@@ -545,9 +572,9 @@ export function extractOlguDocumentData(
     scopeRoot.querySelector<HTMLTextAreaElement>('textarea[data-bind*="belge.Konu"]') ||
     doc.querySelector<HTMLTextAreaElement>('textarea[data-bind*="belge.Konu"]');
 
-  const sayiRaw = (belge?.BelgeNo || sayiInput?.value || birim?.SayiOneki || '').trim();
-  const tarihRaw = (belge?.BelgeTarihi || tarihInput?.value || '').trim();
-  const konuRaw = (belge?.Konu || konuInput?.value || '').trim();
+  const sayiRaw = toSafeText(belge?.BelgeNo || sayiInput?.value || birim?.SayiOneki || '');
+  const tarihRaw = formatOlguDate(belge?.BelgeTarihiString || belge?.BelgeTarihi || tarihInput?.value || '');
+  const konuRaw = toSafeText(belge?.Konu || konuInput?.value || '');
 
   // Öncelik & Gizlilik
   const oncelikRaw = readKendoValue('[data-bind*="belge.OncelikDerecesiKodu"]', scopeRoot) ||
@@ -560,15 +587,15 @@ export function extractOlguDocumentData(
 
   // Birim bilgileri
   const dropdownUnitName = readKendoValue('#birimlerDropDown', doc);
-  const liveUnitName = (
+  const liveUnitName = toSafeText(
     birim?.BaslikTanimi ||
     birim?.Tanim ||
     belge?.BirimTanimi ||
     dropdownUnitName ||
     ''
-  ).trim();
+  );
   const hasRealUnit = Boolean(liveUnitName);
-  const kurumAdi = (birim?.UstBirimTanimi || 'KEMALPAŞA BELEDİYESİ').trim();
+  const kurumAdi = toSafeText(birim?.UstBirimTanimi) || 'KEMALPAŞA BELEDİYESİ';
   const yaziBasligi = liveUnitName || 'Gönderen Müdürlük';
 
   // İlgiler (#belgeDuzenle-ilgiler-table)
@@ -580,8 +607,8 @@ export function extractOlguDocumentData(
   if (dsIlgiler && dsIlgiler.length > 0) {
     for (let i = 0; i < dsIlgiler.length; i++) {
       const row = dsIlgiler[i];
-      const harf = row.Etiket || String.fromCharCode(97 + i);
-      const tanim = (row.Tanim || '').trim();
+      const harf = row?.Etiket || String.fromCharCode(97 + i);
+      const tanim = toSafeText(row?.Tanim);
       if (tanim) ilgiLines.push(`${escapeHtml(String(harf))}) ${escapeHtml(tanim)}`);
     }
   } else {
@@ -589,8 +616,8 @@ export function extractOlguDocumentData(
     rows.forEach((tr, idx) => {
       const cells = tr.querySelectorAll('td');
       if (cells.length >= 2) {
-        const sira = (cells[0].textContent || String.fromCharCode(97 + idx)).trim();
-        const tanim = (cells[1].textContent || '').trim();
+        const sira = toSafeText(cells[0].textContent || String.fromCharCode(97 + idx));
+        const tanim = toSafeText(cells[1].textContent);
         if (tanim) ilgiLines.push(`${escapeHtml(sira)}) ${escapeHtml(tanim)}`);
       }
     });
@@ -605,8 +632,8 @@ export function extractOlguDocumentData(
   if (dsEkler && dsEkler.length > 0) {
     for (let i = 0; i < dsEkler.length; i++) {
       const row = dsEkler[i];
-      const sira = row.SiraNo || i + 1;
-      const tanim = (row.Tanim || row.Aciklama || '').trim();
+      const sira = row?.SiraNo || i + 1;
+      const tanim = toSafeText(row?.Tanim || row?.Aciklama);
       if (tanim) ekLines.push(`${escapeHtml(String(sira))}- ${escapeHtml(tanim)}`);
     }
   } else {
@@ -614,8 +641,8 @@ export function extractOlguDocumentData(
     rows.forEach((tr, idx) => {
       const cells = tr.querySelectorAll('td');
       if (cells.length >= 2) {
-        const sira = (cells[0].textContent || String(idx + 1)).trim();
-        const tanim = (cells[1].textContent || '').trim();
+        const sira = toSafeText(cells[0].textContent || String(idx + 1));
+        const tanim = toSafeText(cells[1].textContent);
         if (tanim) ekLines.push(`${escapeHtml(sira)}- ${escapeHtml(tanim)}`);
       }
     });
@@ -939,62 +966,70 @@ export function attachOlguTemplateBridge(
 
   const applyUpdate = () => {
     if (destroyed || editor.state === 'destroyed') return;
-    if (!editor.isLockedTemplateActive() && editor.getPagination().getLockedTemplate() !== null) {
-      // Kullanıcı şablon modunu araç çubuğundan manuel kapattıysa üzerine yazma
-      return;
-    }
+    try {
+      if (!editor.isLockedTemplateActive() && editor.getPagination().getLockedTemplate() !== null) {
+        // Kullanıcı şablon modunu araç çubuğundan manuel kapattıysa üzerine yazma
+        return;
+      }
 
-    const extracted = extractOlguDocumentData(targetEl, instanceName);
-    const presetKey = manualPresetOverride || extracted.suggestedPreset;
-    const targetTemplateId = manualPresetOverride
-      ? (OLGU_TEMPLATE_PRESETS[manualPresetOverride]?.id || extracted.templateId)
-      : extracted.templateId;
-    const cachedServerTpl = getCachedServerTemplate(targetTemplateId);
+      const extracted = extractOlguDocumentData(targetEl, instanceName);
+      const presetKey = manualPresetOverride || extracted.suggestedPreset;
+      const targetTemplateId = manualPresetOverride
+        ? (OLGU_TEMPLATE_PRESETS[manualPresetOverride]?.id || extracted.templateId)
+        : extracted.templateId;
+      const cachedServerTpl = getCachedServerTemplate(targetTemplateId);
 
-    const spec = buildLockedTemplateFromPreset(
-      presetKey,
-      extracted.data,
-      cachedServerTpl || undefined
-    );
-    editor.setLockedTemplate(spec);
+      const spec = buildLockedTemplateFromPreset(
+        presetKey,
+        extracted.data,
+        cachedServerTpl || undefined
+      );
+      editor.setLockedTemplate(spec);
 
-    if (
-      extracted.needsBirimFetch &&
-      extracted.birimId &&
-      !hasFreshBirimCache(extracted.birimId) &&
-      typeof win?.jQuery?.ajax === 'function'
-    ) {
-      fetchOlguBirimById(extracted.birimId).then((fetchedBirim) => {
-        if (!fetchedBirim || destroyed || editor.state === 'destroyed') return;
-        scheduleUpdate();
-      });
-    }
-
-    if (
-      targetTemplateId &&
-      !hasFreshCacheEntry(targetTemplateId) &&
-      !serverTemplateAuthBlocked &&
-      typeof win?.jQuery?.ajax === 'function'
-    ) {
-      fetchOlguServerTemplate(targetTemplateId).then((serverTpl) => {
-        if (!serverTpl || destroyed || editor.state === 'destroyed') return;
-        if (!editor.isLockedTemplateActive() && editor.getPagination().getLockedTemplate() !== null) {
-          return;
-        }
-        const activeSelNode = doc.getSelection?.()?.anchorNode;
-        const activeSelEl = activeSelNode
-          ? (activeSelNode.nodeType === Node.ELEMENT_NODE ? (activeSelNode as HTMLElement) : activeSelNode.parentElement)
-          : null;
-        if (activeSelEl?.closest('[data-rye-ek-icerik-editable="true"]')) {
+      if (
+        extracted.needsBirimFetch &&
+        extracted.birimId &&
+        !hasFreshBirimCache(extracted.birimId) &&
+        typeof win?.jQuery?.ajax === 'function'
+      ) {
+        fetchOlguBirimById(extracted.birimId).then((fetchedBirim) => {
+          if (!fetchedBirim || destroyed || editor.state === 'destroyed') return;
           scheduleUpdate();
-          return;
-        }
-        const latest = extractOlguDocumentData(targetEl, instanceName);
-        const curPresetKey = manualPresetOverride || latest.suggestedPreset;
-        editor.setLockedTemplate(
-          buildLockedTemplateFromPreset(curPresetKey, latest.data, serverTpl)
-        );
-      });
+        });
+      }
+
+      if (
+        targetTemplateId &&
+        !hasFreshCacheEntry(targetTemplateId) &&
+        !serverTemplateAuthBlocked &&
+        typeof win?.jQuery?.ajax === 'function'
+      ) {
+        fetchOlguServerTemplate(targetTemplateId).then((serverTpl) => {
+          if (!serverTpl || destroyed || editor.state === 'destroyed') return;
+          try {
+            if (!editor.isLockedTemplateActive() && editor.getPagination().getLockedTemplate() !== null) {
+              return;
+            }
+            const activeSelNode = doc.getSelection?.()?.anchorNode;
+            const activeSelEl = activeSelNode
+              ? (activeSelNode.nodeType === Node.ELEMENT_NODE ? (activeSelNode as HTMLElement) : activeSelNode.parentElement)
+              : null;
+            if (activeSelEl?.closest('[data-rye-ek-icerik-editable="true"]')) {
+              scheduleUpdate();
+              return;
+            }
+            const latest = extractOlguDocumentData(targetEl, instanceName);
+            const curPresetKey = manualPresetOverride || latest.suggestedPreset;
+            editor.setLockedTemplate(
+              buildLockedTemplateFromPreset(curPresetKey, latest.data, serverTpl)
+            );
+          } catch (err) {
+            console.warn('[OlguTemplateBridge] server template apply skipped:', err);
+          }
+        });
+      }
+    } catch (err) {
+      console.warn('[OlguTemplateBridge] applyUpdate skipped:', err);
     }
   };
 
