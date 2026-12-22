@@ -87,7 +87,7 @@ export interface OlguTemplatePreset {
 
 const DEFAULT_OLGU_OPTIONS: LockedTemplateOptions = {
   marginTopMm: 5,
-  marginBottomMm: 9.5,
+  marginBottomMm: 10,
   marginLeftMm: 14.12,
   marginRightMm: 15.12,
   headerHeightMm: 7,
@@ -99,7 +99,7 @@ const DEFAULT_OLGU_OPTIONS: LockedTemplateOptions = {
   bodyTextIndent: '0',
   bodyTextAlign: 'justify',
   bodyLineHeight: '1.25',
-  bodyParaSpacing: '11px'
+  bodyParaSpacing: '0px'
 };
 
 const STANDARD_OLGU_HEADER =
@@ -184,7 +184,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 
 <div style="margin-bottom: 2em; text-transform: capitalize; text-align: center; width:100%;">{{Belge.Muhatap}}</div>
 
-<div data-visible="{{Belge.IlgiMetni}}" style="display: flex; margin-bottom: 1.5em;">
+<div data-visible="{{Belge.IlgiMetni}}" style="display: flex; margin-bottom: 1em;">
 <div style="display:flex;">
 <div style="vertical-align: top; width: 3em; text-align: justify;">İlgi</div>
 
@@ -208,7 +208,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 
 <div data-visible="{{Belge.EkIcerik}}" data-rye-ek-icerik-slot="true"><span style="font-size:12pt;"><span style="font-family:Times New Roman;">{{Belge.BoslukluEkIcerik}}</span></span></div>
 
-<div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 0.8em;">{{Belge.EklerMetni}}</div>
+<div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 1em;">{{Belge.EklerMetni}}</div>
 
 <div data-visible="{{Belge.DagitimMetniVarMi}}">Dağıtım&nbsp;:</div>
 
@@ -218,7 +218,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1.2em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -248,8 +248,8 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
     name: 'Olur Yazısı',
     options: {
       ...DEFAULT_OLGU_OPTIONS,
-      bodyTextIndent: '0',
-      bodyTextAlign: 'justify'
+      bodyTextIndent: '3em',
+      bodyTextAlign: 'left'
     },
     headerTemplate: STANDARD_OLGU_HEADER,
     footerTemplate: STANDARD_OLGU_FOOTER,
@@ -291,7 +291,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 
 <div style="text-align:center;margin-bottom: 2em;">{{Belge.Muhatap}}</div>
 
-<div data-visible="{{Belge.IlgiMetni}}" style="display: flex; margin-bottom: 1.5em;">
+<div data-visible="{{Belge.IlgiMetni}}" style="display: flex; margin-bottom: 1em;">
 <div style="display:flex;">
 <div style="vertical-align:top;width:3em;">İlgi</div>
 
@@ -317,7 +317,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 
 <div data-visible="{{Belge.EkIcerik}}" data-rye-ek-icerik-slot="true">{{Belge.BoslukluEkIcerik}}</div>
 
-<div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 0.8em;">{{Belge.EklerMetni}}</div>
+<div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 1em;">{{Belge.EklerMetni}}</div>
 
 <div data-visible="{{Belge.DagitimMetniVarMi}}">Dağıtım&nbsp;:</div>
 
@@ -327,7 +327,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1.2em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -344,7 +344,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="text-align:center; display: inline-block; min-width: 25%; white-space: pre-line;">{{Belge.ArzMetinleri[1]}}</div>
 </div>
 
-<div style="margin-bottom: 1.2em;text-align:center;">OLUR</div>
+<div style="margin-bottom: 1em;text-align:center;">OLUR</div>
 
 <div style="text-align:center; white-space: nowrap;">{{Belge.OlurMetni}}</div>
 </div>`
@@ -355,8 +355,8 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
     name: 'Müdürlük Olur Yazısı',
     options: {
       ...DEFAULT_OLGU_OPTIONS,
-      bodyTextIndent: '0',
-      bodyTextAlign: 'justify'
+      bodyTextIndent: '3em',
+      bodyTextAlign: 'left'
     },
     headerTemplate: STANDARD_OLGU_HEADER,
     footerTemplate: STANDARD_OLGU_FOOTER,
@@ -398,7 +398,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 
 <div style="text-align:center;margin-bottom: 2em;">MÜDÜRLÜK MAKAMINA</div>
 
-<div data-visible="{{Belge.IlgiMetni}}" style="display: flex; margin-bottom: 1.5em;">
+<div data-visible="{{Belge.IlgiMetni}}" style="display: flex; margin-bottom: 1em;">
 <div style="display:flex;">
 <div style="vertical-align:top;width:3em;">İlgi</div>
 
@@ -424,7 +424,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 
 <div data-visible="{{Belge.EkIcerik}}" data-rye-ek-icerik-slot="true"><span style="font-size:12pt;"><span style="font-family:Times New Roman;">{{Belge.BoslukluEkIcerik}}</span></span></div>
 
-<div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 0.8em;">{{Belge.EklerMetni}}</div>
+<div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 1em;">{{Belge.EklerMetni}}</div>
 
 <div data-visible="{{Belge.DagitimMetniVarMi}}">Dağıtım&nbsp;:</div>
 
@@ -434,7 +434,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%;">{{Belge.DagitimMetniBilgi}}</div>
 </div>
 
-<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid; margin-top: 1.2em;">
+<div data-visible="{{Belge.OlurMetni}}" style="page-break-inside:avoid;">
 <div data-visible="{{Belge.ArzMetinleri[0]}}">
 <div style="text-align:center;width: 25%;margin-bottom: 2em;">Uygun görüşle arz ederim.</div>
 
@@ -443,7 +443,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="text-align:center; display: inline-block; min-width: 25%; white-space: pre-line;">{{Belge.ArzMetinleri[0]}}</div>
 </div>
 
-<div style="margin-bottom: 1.2em;text-align:center;">OLUR</div>
+<div style="margin-bottom: 1em;text-align:center;">OLUR</div>
 
 <div data-invisible="{{Belge.ElektronikImzaliMi}}" style="text-align:center;">İmza</div>
 
@@ -458,8 +458,8 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
     name: 'İlgili Makama',
     options: {
       ...DEFAULT_OLGU_OPTIONS,
-      bodyTextIndent: '0',
-      bodyTextAlign: 'justify'
+      bodyTextIndent: '3em',
+      bodyTextAlign: 'left'
     },
     headerTemplate: STANDARD_OLGU_HEADER,
     footerTemplate: STANDARD_OLGU_FOOTER,
@@ -501,7 +501,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 
 <div style="text-align:center;margin-bottom: 2em;">İLGİLİ MAKAMA</div>
 
-<div data-visible="{{Belge.IlgiMetni}}" style="display: flex; margin-bottom: 1.5em;">
+<div data-visible="{{Belge.IlgiMetni}}" style="display: flex; margin-bottom: 1em;">
 <div style="display:flex;">
 <div style="vertical-align:top;width:3em;">İlgi</div>
 
@@ -523,7 +523,7 @@ export const OLGU_TEMPLATE_PRESETS: Record<string, OlguTemplatePreset> = {
 <div style="width: 50%; text-align: center;"><span data-visible="{{Belge.ImzaMetinleri[0]}}">{{Belge.ImzaMetinleri[0]}}</span></div>
 </div>
 
-<div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 0.8em;">{{Belge.EklerMetni}}</div>`
+<div data-visible="{{Belge.EklerMetni}}" style="margin-bottom: 1em;">{{Belge.EklerMetni}}</div>`
   }
 };
 
@@ -676,6 +676,60 @@ function markEkIcerikSlots(bottomTemplate: string): string {
   return modified ? tpl.innerHTML : bottomTemplate;
 }
 
+export function parseOlguBodyCss(css?: string): Partial<LockedTemplateOptions> {
+  if (!css || !css.trim()) return {};
+  const cleaned = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const extractRule = (selector: string): string => {
+    const re = new RegExp(`(?:^|[}\\s])${selector}\\s*\\{([^}]*)\\}`, 'gi');
+    let acc = '';
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(cleaned)) !== null) {
+      acc += ';' + m[1];
+    }
+    return acc;
+  };
+  const readProp = (block: string, prop: string): string | null => {
+    const re = new RegExp(`(?:^|;|\\s)${prop}\\s*:\\s*([^;!]+)`, 'gi');
+    let val: string | null = null;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(block)) !== null) {
+      val = m[1].trim();
+    }
+    return val;
+  };
+
+  const bodyBlock = extractRule('body');
+  const pBlock = extractRule('p');
+  if (!bodyBlock && !pBlock) return {};
+
+  const parsed: Partial<LockedTemplateOptions> = {};
+
+  if (pBlock) {
+    const pIndent = readProp(pBlock, 'text-indent');
+    parsed.bodyTextIndent = pIndent || '0';
+
+    const pMarginBottom = readProp(pBlock, 'margin-bottom');
+    const pMargin = readProp(pBlock, 'margin');
+    if (pMarginBottom !== null) {
+      parsed.bodyParaSpacing = pMarginBottom === '0' ? '0px' : pMarginBottom;
+    } else if (pMargin !== null) {
+      const parts = pMargin.split(/\s+/).filter(Boolean);
+      const bottomVal = parts.length >= 3 ? parts[2] : parts[0] || '0';
+      parsed.bodyParaSpacing = bottomVal === '0' ? '0px' : bottomVal;
+    }
+  }
+
+  const align = readProp(pBlock, 'text-align') || readProp(bodyBlock, 'text-align');
+  parsed.bodyTextAlign = align || 'left';
+
+  const lh = readProp(pBlock, 'line-height') || readProp(bodyBlock, 'line-height');
+  if (lh) {
+    parsed.bodyLineHeight = lh;
+  }
+
+  return parsed;
+}
+
 export function buildLockedTemplateFromPreset(
   presetKey: string,
   data: OlguTemplateData,
@@ -694,9 +748,11 @@ export function buildLockedTemplateFromPreset(
   const headerTpl = customServerTemplate?.headerHtml ?? preset.headerTemplate;
   const bodyTpl = customServerTemplate?.bodyHtml ?? preset.bodyTemplate;
   const footerTpl = customServerTemplate?.footerHtml ?? preset.footerTemplate;
+  const cssOptions = parseOlguBodyCss(customServerTemplate?.options?.bodyCss);
   const options: LockedTemplateOptions = {
     ...preset.options,
-    ...(customServerTemplate?.options || {})
+    ...(customServerTemplate?.options || {}),
+    ...cssOptions
   };
 
   const { topTemplate, bottomTemplate } = splitOlguBodyTemplate(bodyTpl);

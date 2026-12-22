@@ -1710,30 +1710,34 @@
 .rye-editable.rye-template-active .rye-page {
   padding-top: var(--rye-tpl-pad-top, 12mm);
   padding-right: var(--rye-tpl-pad-right, 15.12mm);
-  padding-bottom: var(--rye-tpl-pad-bottom, 41.5mm);
+  padding-bottom: var(--rye-tpl-pad-bottom, 42mm);
   padding-left: var(--rye-tpl-pad-left, 14.12mm);
   text-align: var(--rye-tpl-p-align, justify);
   line-height: var(--rye-tpl-line-height, 1.25);
   font-size: 12pt;
-  letter-spacing: -0.52px;
+  letter-spacing: -0.6px;
   word-spacing: -0.25px;
 }
 
 .rye-editable.rye-template-active .rye-page > p {
   line-height: var(--rye-tpl-line-height, 1.25);
   text-indent: var(--rye-tpl-p-indent, 0);
-  margin-bottom: var(--rye-tpl-para-spacing, 11px);
+  margin-top: 0;
+  margin-bottom: var(--rye-tpl-para-spacing, 0px);
+  word-break: break-word;
   white-space: normal;
 }
 
 .rye-editable.rye-template-active .rye-page > div:not([data-rye-locked="true"]) {
   line-height: var(--rye-tpl-line-height, 1.25);
   text-indent: var(--rye-tpl-p-indent, 0);
+  margin-top: 0;
   margin-bottom: 0;
+  word-break: break-word;
   white-space: normal;
 }
 
-.rye-editable.rye-template-active .rye-page > p:empty::before {
+.rye-editable.rye-template-active .rye-page > p:empty:only-of-type::before {
   content: "\00a0";
 }
 
@@ -1787,8 +1791,9 @@
 }
 
 .rye-tpl-top-block {
-  padding-top: 6px;
-  padding-bottom: 0;
+  padding-top: 8px;
+  padding-bottom: 20px;
+  margin-bottom: 0;
   letter-spacing: -0.45px;
   word-spacing: normal;
 }
@@ -1820,12 +1825,8 @@
   z-index: 5;
 }
 
-.rye-tpl-top-block {
-  margin-bottom: 14px;
-}
-
 .rye-tpl-bottom-block {
-  margin-top: 8px;
+  margin-top: 0;
 }
 
 .rye-tpl-ek-icerik-block {

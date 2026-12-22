@@ -61,7 +61,7 @@ export class PaginationManager {
         container.style.setProperty('--rye-tpl-p-indent', o.bodyTextIndent || '0');
         container.style.setProperty('--rye-tpl-p-align', o.bodyTextAlign || 'justify');
         container.style.setProperty('--rye-tpl-line-height', o.bodyLineHeight || '1.25');
-        container.style.setProperty('--rye-tpl-para-spacing', o.bodyParaSpacing || '11px');
+        container.style.setProperty('--rye-tpl-para-spacing', o.bodyParaSpacing || '0px');
       }
       this.editable.querySelectorAll('[data-rye-ek-dirty]').forEach(el => el.removeAttribute('data-rye-ek-dirty'));
     } else {
@@ -1820,11 +1820,11 @@ export class PaginationManager {
   private stripCalibrationInlineStyles(root: HTMLElement): void {
     root.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
       const ls = (el.style.letterSpacing || '').trim().toLowerCase();
-      if (ls === '-0.52px' || ls === '-0.45px' || ls === '-0.51px' || ls === '-0.55px') {
+      if (/^-0\.(?:45|51|52|55|58|6|60|62|64|65)px$/.test(ls)) {
         el.style.removeProperty('letter-spacing');
       }
       const ws = (el.style.wordSpacing || '').trim().toLowerCase();
-      if (ws === '-0.25px' || ws === '-0.2px' || ws === '-0.35px') {
+      if (/^-0\.(?:2|25|3|35)px$/.test(ws)) {
         el.style.removeProperty('word-spacing');
       }
       if (!el.getAttribute('style')?.trim()) {
