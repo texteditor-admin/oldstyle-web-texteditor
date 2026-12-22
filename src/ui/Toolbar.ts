@@ -835,6 +835,7 @@ export class Toolbar {
     const options = [
       { label: 'Tekli (1.0)', val: '1' },
       { label: '1.15 (Resmi Standart)', val: '1.15' },
+      { label: '1.25 (Olgu Şablon)', val: '1.25' },
       { label: '1.5', val: '1.5' },
       { label: 'Çift (2.0)', val: '2' },
       { label: '2.5', val: '2.5' }
@@ -1289,13 +1290,30 @@ export class Toolbar {
     }
 
     const currentParaSpacing = this.commands.queryBlockValue('marginBottom');
+    const normalizeSpacingToPt = (raw: string): string => {
+      const s = (raw || '').trim().toLowerCase();
+      if (!s || s === '0' || s === '0pt' || s === '0px') return '0pt';
+      if (s.endsWith('pt')) return `${parseFloat(s)}pt`;
+      if (s.endsWith('px')) {
+        const pt = Math.round((parseFloat(s) * 72) / 96);
+        return `${pt}pt`;
+      }
+      return s;
+    };
+    const normParaPt = normalizeSpacingToPt(currentParaSpacing);
     const paraLabelEl = this.element.querySelector('.rye-paraspacing-dropdown .rye-label');
-    if (paraLabelEl && currentParaSpacing) {
-      paraLabelEl.textContent = currentParaSpacing === '0pt' || currentParaSpacing === '0px'
-        ? '0pt Boşluk'
-        : `${currentParaSpacing} Boşluk`;
-    } else if (paraLabelEl && !currentParaSpacing) {
-      paraLabelEl.textContent = '0pt Boşluk';
+    if (paraLabelEl) {
+      paraLabelEl.textContent = `${normParaPt} Boşluk`;
+    }
+    const paraPanel = this.element.querySelector('.rye-paraspacing-dropdown .rye-dropdown-panel');
+    if (paraPanel) {
+      paraPanel.querySelectorAll('.rye-dropdown-item').forEach((el) => {
+        if ((el.getAttribute('data-value') || '') === normParaPt) {
+          el.classList.add('is-selected');
+        } else {
+          el.classList.remove('is-selected');
+        }
+      });
     }
 
     const currentIndent = this.commands.queryBlockValue('textIndent');

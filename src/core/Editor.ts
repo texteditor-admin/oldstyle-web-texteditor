@@ -473,6 +473,8 @@ export class ResmiYaziEditor extends Emitter {
           r.selectNodeContents(ekEditable);
           sel.removeAllRanges();
           sel.addRange(r);
+          this.selection.save();
+          this.scheduleUiSync();
           return true;
         }
       } else {
@@ -524,6 +526,8 @@ export class ResmiYaziEditor extends Emitter {
             r.setEndAfter(editableNodes[editableNodes.length - 1]);
             sel.removeAllRanges();
             sel.addRange(r);
+            this.selection.save();
+            this.scheduleUiSync();
             return true;
           }
         }

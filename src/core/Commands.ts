@@ -675,11 +675,33 @@ export class CommandRegistry {
       });
     }
 
-    blocks.forEach(block => {
+    // Bütün bölünmüş (split) paragraf parçalarını kanonik ana bloğuyla birlikte senkronize et
+    const expandedBlocks: HTMLElement[] = [];
+    const seenBlocks = new Set<HTMLElement>();
+    const pushBlock = (el: HTMLElement | null) => {
+      if (el && !seenBlocks.has(el)) {
+        seenBlocks.add(el);
+        expandedBlocks.push(el);
+      }
+    };
+    blocks.forEach((b) => {
+      const splitId = b.getAttribute('data-rye-split-id') || b.getAttribute('data-rye-split-of');
+      if (splitId) {
+        pushBlock(this.ctx.editable.querySelector<HTMLElement>(`[data-rye-split-id="${splitId}"]`));
+        this.ctx.editable.querySelectorAll<HTMLElement>(`[data-rye-split-of="${splitId}"]`).forEach(pushBlock);
+      }
+      pushBlock(b);
+    });
+
+    expandedBlocks.forEach(block => {
       if (value) {
         (block.style as any)[property] = value;
       } else {
         (block.style as any)[property] = '';
+      }
+      if (property === 'marginBottom') {
+        // Word veya dış yapıştırmalardan kalan margin-top değerinin 0pt/6pt/12pt/18pt boşluğu şişirmesini önle
+        block.style.marginTop = '0pt';
       }
       if (property === 'lineHeight') {
         block.querySelectorAll<HTMLElement>('span, font, strong, em, b, i, u').forEach((child) => {
@@ -1011,6 +1033,62 @@ export class CommandRegistry {
     const targetTags = tagMap[command];
     const targetProp = stylePropMap[command];
 
+    const selectedBlocks = !range.collapsed
+      ? this.ctx.selection.getSelectedBlocks().filter(b => !b.hasAttribute('data-rye-locked') && !b.classList.contains('rye-page'))
+      : [];
+    const crossesBlocks =
+      selectedBlocks.length > 1 ||
+      range.commonAncestorContainer === this.ctx.editable ||
+      (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE &&
+        (range.commonAncestorContainer as HTMLElement).classList.contains('rye-page'));
+
+    if (crossesBlocks && selectedBlocks.length > 0) {
+      const origStartC = range.startContainer;
+      const origStartO = range.startOffset;
+      const origEndC = range.endContainer;
+      const origEndO = range.endOffset;
+      let firstN: Node | null = null;
+      let lastN: Node | null = null;
+
+      selectedBlocks.forEach((blk) => {
+        const sub = document.createRange();
+        try {
+          if (blk.contains(origStartC)) sub.setStart(origStartC, origStartO);
+          else sub.setStart(blk, 0);
+          if (blk.contains(origEndC)) sub.setEnd(origEndC, origEndO);
+          else sub.setEnd(blk, blk.childNodes.length);
+        } catch {
+          return;
+        }
+        if (sub.collapsed) return;
+        this.stripInlineFormatFromSingleBlock(sub, command, targetTags, targetProp);
+        if (blk.firstChild && !firstN) firstN = blk.firstChild;
+        if (blk.lastChild) lastN = blk.lastChild;
+      });
+
+      const sel = window.getSelection();
+      if (sel && firstN && lastN && (firstN as Node).isConnected && (lastN as Node).isConnected) {
+        try {
+          const nr = document.createRange();
+          nr.setStartBefore(firstN);
+          nr.setEndAfter(lastN);
+          sel.removeAllRanges();
+          sel.addRange(nr);
+        } catch {}
+      }
+      return;
+    }
+
+    this.stripInlineFormatFromSingleBlock(range, command, targetTags, targetProp);
+  }
+
+  private stripInlineFormatFromSingleBlock(
+    range: Range,
+    command: 'bold' | 'italic' | 'underline' | 'strikethrough' | 'overline',
+    targetTags: string[],
+    targetProp: string
+  ): void {
+
     let ancestor: Node | null = range.commonAncestorContainer;
     if (ancestor.nodeType === Node.TEXT_NODE) ancestor = ancestor.parentElement;
 
@@ -1138,6 +1216,80 @@ export class CommandRegistry {
 
     const kebabProp = this.toKebabCase(property);
 
+    // 0. Çoklu paragraf veya sayfa aşan seçimlerde <p> etiketlerini <span> içine gömmek yerine
+    // her bloğun içindeki seçili metin aralığına ayrı ayrı uygula (HTML5 & HiQPdf %100 uyumluluğu)
+    if (!range.collapsed) {
+      const selectedBlocks = this.ctx.selection.getSelectedBlocks().filter(
+        b => !b.hasAttribute('data-rye-locked') && !b.classList.contains('rye-page')
+      );
+      const crossesStructure =
+        selectedBlocks.length > 1 ||
+        range.commonAncestorContainer === this.ctx.editable ||
+        (range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE &&
+          (range.commonAncestorContainer as HTMLElement).classList.contains('rye-page'));
+
+      if (crossesStructure && selectedBlocks.length > 0) {
+        const origStartContainer = range.startContainer;
+        const origStartOffset = range.startOffset;
+        const origEndContainer = range.endContainer;
+        const origEndOffset = range.endOffset;
+
+        let firstStyledNode: Node | null = null;
+        let lastStyledNode: Node | null = null;
+
+        selectedBlocks.forEach((blk) => {
+          const subRange = document.createRange();
+          try {
+            if (blk.contains(origStartContainer)) {
+              subRange.setStart(origStartContainer, origStartOffset);
+            } else {
+              subRange.setStart(blk, 0);
+            }
+            if (blk.contains(origEndContainer)) {
+              subRange.setEnd(origEndContainer, origEndOffset);
+            } else {
+              subRange.setEnd(blk, blk.childNodes.length);
+            }
+          } catch {
+            return;
+          }
+
+          if (subRange.collapsed) return;
+
+          const onlyEmptyBr =
+            !(subRange.toString()) &&
+            !blk.querySelector('img, table');
+          if (onlyEmptyBr && property !== 'fontSize') {
+            return;
+          }
+
+          const styled = this.applyInlineStyleToSingleBlockRange(subRange, kebabProp, value);
+          if (styled) {
+            if (!firstStyledNode) firstStyledNode = styled.first;
+            lastStyledNode = styled.last;
+          }
+          if (blk.normalize) blk.normalize();
+          if (property === 'fontSize') {
+            this.syncBlockFontSizeWithSpans(blk, value);
+          }
+        });
+
+        if (firstStyledNode && lastStyledNode && (firstStyledNode as Node).isConnected && (lastStyledNode as Node).isConnected) {
+          try {
+            const finalRange = document.createRange();
+            finalRange.setStartBefore(firstStyledNode);
+            finalRange.setEndAfter(lastStyledNode);
+            sel.removeAllRanges();
+            sel.addRange(finalRange);
+            this.ctx.selection.save();
+          } catch {}
+        }
+
+        this.ctx.history.record(true);
+        return;
+      }
+    }
+
     // 1. Seçim collapsed ise (imleç bir kelime içindeyse) kelime sınırına genişlet
     if (range.collapsed) {
       const node = range.startContainer;
@@ -1202,6 +1354,10 @@ export class CommandRegistry {
         sel.removeAllRanges();
         sel.addRange(newSelRange);
         this.ctx.selection.save();
+        if (property === 'fontSize') {
+          const ownerBlk = this.ctx.selection.getCurrentBlock();
+          if (ownerBlk) this.syncBlockFontSizeWithSpans(ownerBlk);
+        }
 
         this.ctx.history.record(true);
         return;
@@ -1240,6 +1396,10 @@ export class CommandRegistry {
       sel.removeAllRanges();
       sel.addRange(range);
       this.ctx.selection.save();
+      if (property === 'fontSize') {
+        const ownerBlk = this.ctx.selection.getCurrentBlock();
+        if (ownerBlk) this.syncBlockFontSizeWithSpans(ownerBlk);
+      }
       this.ctx.history.record(true);
       return;
     }
@@ -1271,8 +1431,188 @@ export class CommandRegistry {
     if (range.commonAncestorContainer.normalize) {
       range.commonAncestorContainer.normalize();
     }
+    if (property === 'fontSize') {
+      const ownerBlk = this.ctx.selection.getCurrentBlock();
+      if (ownerBlk) this.syncBlockFontSizeWithSpans(ownerBlk);
+    }
 
     this.ctx.history.record(true);
+  }
+
+  /**
+   * Bir paragrafın (veya bölünmüş paragraf parçalarının) tüm görünür metni açık bir font-size
+   * span'i içeriyorsa (ör. 8pt, 9pt, 10pt, 11pt), CSS satır kutusu "strut" yüksekliğinin
+   * 12pt'de (20px) asılı kalmaması için en küçük açık font-size değerini blok etiketine de yazar.
+   * Hem canlı A4 editörde hem de Olgu HiQPdf çıktısında tüm puntoların (8pt..72pt) birebir aynı
+   * satır yüksekliğiyle ölçeklenmesini sağlar.
+   */
+  private syncBlockFontSizeWithSpans(blk: HTMLElement, emptyFallbackSize?: string): void {
+    if (!blk || blk === this.ctx.editable || blk.classList.contains('rye-page') || blk.hasAttribute('data-rye-locked')) {
+      return;
+    }
+
+    const parts: HTMLElement[] = [blk];
+    const splitId = blk.getAttribute('data-rye-split-id') || blk.getAttribute('data-rye-split-of');
+    if (splitId) {
+      this.ctx.editable
+        .querySelectorAll<HTMLElement>(`[data-rye-split-id="${splitId}"], [data-rye-split-of="${splitId}"]`)
+        .forEach((peer) => {
+          if (!parts.includes(peer)) parts.push(peer);
+        });
+    }
+
+    const toPx = (raw: string): number => {
+      const s = raw.trim().toLowerCase();
+      const n = parseFloat(s);
+      if (isNaN(n) || n <= 0) return NaN;
+      if (s.endsWith('pt')) return (n * 96) / 72;
+      if (s.endsWith('px')) return n;
+      if (s.endsWith('em') || s.endsWith('rem')) return n * 16;
+      return n;
+    };
+
+    let visibleCount = 0;
+    let hasUnsizedText = false;
+    let minPx = Infinity;
+    let minRaw = '';
+
+    for (const part of parts) {
+      const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+      let tNode = walker.nextNode();
+      while (tNode) {
+        const txt = (tNode.nodeValue || '').replace(/[\s\u200B\uFEFF]/g, '');
+        if (txt.length > 0) {
+          visibleCount++;
+          let cur: HTMLElement | null = tNode.parentElement;
+          let foundSize = '';
+          while (cur && cur !== part && cur !== this.ctx.editable) {
+            if (cur.style && cur.style.fontSize) {
+              foundSize = cur.style.fontSize.trim();
+              break;
+            }
+            cur = cur.parentElement;
+          }
+          if (!foundSize) {
+            hasUnsizedText = true;
+            break;
+          }
+          const px = toPx(foundSize);
+          if (!isNaN(px) && px < minPx) {
+            minPx = px;
+            minRaw = foundSize;
+          }
+        }
+        tNode = walker.nextNode();
+      }
+      if (hasUnsizedText) break;
+    }
+
+    let nextBlockFontSize = '';
+    if (visibleCount === 0) {
+      if (emptyFallbackSize !== undefined) {
+        nextBlockFontSize = emptyFallbackSize;
+      } else {
+        return;
+      }
+    } else if (!hasUnsizedText && minRaw) {
+      nextBlockFontSize = minRaw;
+    }
+
+    for (const part of parts) {
+      if (nextBlockFontSize) {
+        part.style.fontSize = nextBlockFontSize;
+      } else {
+        part.style.removeProperty('font-size');
+        if (!part.getAttribute('style')?.trim()) {
+          part.removeAttribute('style');
+        }
+      }
+    }
+  }
+
+  private applyInlineStyleToSingleBlockRange(
+    subRange: Range,
+    kebabProp: string,
+    value: string
+  ): { first: Node; last: Node } | null {
+    let ancestor: Node | null = subRange.commonAncestorContainer;
+    if (ancestor.nodeType === Node.TEXT_NODE) {
+      ancestor = ancestor.parentElement;
+    }
+    const ancestorSpan = ancestor instanceof HTMLElement
+      ? ancestor.closest('span:not(.rye-page-break):not(.rye-checklist-item)')
+      : null;
+
+    if (ancestorSpan && ancestorSpan !== this.ctx.editable && ancestorSpan instanceof HTMLElement) {
+      const ancestorRange = document.createRange();
+      ancestorRange.selectNodeContents(ancestorSpan);
+      if (
+        subRange.compareBoundaryPoints(Range.START_TO_START, ancestorRange) <= 0 &&
+        subRange.compareBoundaryPoints(Range.END_TO_END, ancestorRange) >= 0
+      ) {
+        if (value) {
+          ancestorSpan.style.setProperty(kebabProp, value);
+          return { first: ancestorSpan, last: ancestorSpan };
+        } else {
+          ancestorSpan.style.removeProperty(kebabProp);
+          if (ancestorSpan.style.length === 0 && !ancestorSpan.className) {
+            const kids = Array.from(ancestorSpan.childNodes);
+            if (kids.length > 0) {
+              ancestorSpan.replaceWith(...kids);
+              return { first: kids[0], last: kids[kids.length - 1] };
+            }
+          }
+          return { first: ancestorSpan, last: ancestorSpan };
+        }
+      }
+    }
+
+    const contents = subRange.extractContents();
+    const innerElements = contents.querySelectorAll ? Array.from(contents.querySelectorAll('*')) : [];
+    innerElements.forEach((el) => {
+      if (el instanceof HTMLElement) {
+        el.style.removeProperty(kebabProp);
+        if (el.tagName === 'SPAN' && el.style.length === 0 && !el.className) {
+          el.replaceWith(...Array.from(el.childNodes));
+        }
+      }
+    });
+
+    if (
+      contents.childNodes.length === 1 &&
+      contents.firstChild?.nodeType === Node.ELEMENT_NODE &&
+      (contents.firstChild as HTMLElement).tagName === 'SPAN'
+    ) {
+      const singleSpan = contents.firstChild as HTMLElement;
+      if (value) {
+        singleSpan.style.setProperty(kebabProp, value);
+        subRange.insertNode(singleSpan);
+        return { first: singleSpan, last: singleSpan };
+      } else {
+        singleSpan.style.removeProperty(kebabProp);
+        if (singleSpan.style.length === 0 && !singleSpan.className) {
+          const kids = Array.from(singleSpan.childNodes);
+          const frag = document.createDocumentFragment();
+          kids.forEach(k => frag.appendChild(k));
+          subRange.insertNode(frag);
+          return kids.length > 0 ? { first: kids[0], last: kids[kids.length - 1] } : null;
+        }
+        subRange.insertNode(singleSpan);
+        return { first: singleSpan, last: singleSpan };
+      }
+    }
+
+    if (value) {
+      const span = document.createElement('span');
+      span.style.setProperty(kebabProp, value);
+      span.appendChild(contents);
+      subRange.insertNode(span);
+      return { first: span, last: span };
+    } else {
+      const kids = Array.from(contents.childNodes);
+      subRange.insertNode(contents);
+      return kids.length > 0 ? { first: kids[0], last: kids[kids.length - 1] } : null;
+    }
   }
 
   private applyPageMargin(margin: string): void {

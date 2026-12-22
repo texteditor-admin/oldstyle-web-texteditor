@@ -1710,13 +1710,24 @@
 .rye-editable.rye-template-active .rye-page {
   padding-top: var(--rye-tpl-pad-top, 12mm);
   padding-right: var(--rye-tpl-pad-right, 15.12mm);
-  padding-bottom: var(--rye-tpl-pad-bottom, 42mm);
+  padding-bottom: var(--rye-tpl-pad-bottom, 40mm);
   padding-left: var(--rye-tpl-pad-left, 14.12mm);
   text-align: var(--rye-tpl-p-align, justify);
   line-height: var(--rye-tpl-line-height, 1.25);
   font-size: 12pt;
-  letter-spacing: -0.6px;
-  word-spacing: -0.25px;
+  letter-spacing: -0.0375em;
+  word-spacing: -0.0156em;
+}
+
+.rye-editable.rye-template-active .rye-page > :not([data-rye-locked="true"])[style*="font-size"],
+.rye-editable.rye-template-active .rye-page > :not([data-rye-locked="true"]) [style*="font-size"],
+.rye-editable.rye-template-active .rye-page > :not([data-rye-locked="true"]) font[size],
+.rye-editable.rye-template-active .rye-page > h1,
+.rye-editable.rye-template-active .rye-page > h2,
+.rye-editable.rye-template-active .rye-page > h3,
+.rye-editable.rye-template-active .rye-page > h4 {
+  letter-spacing: -0.0375em;
+  word-spacing: -0.0156em;
 }
 
 .rye-editable.rye-template-active .rye-page > p {
@@ -1827,6 +1838,10 @@
 
 .rye-tpl-bottom-block {
   margin-top: 0;
+}
+
+.rye-tpl-bottom-block.rye-tpl-bottom-last {
+  padding-bottom: 8px;
 }
 
 .rye-tpl-ek-icerik-block {

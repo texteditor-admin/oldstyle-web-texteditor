@@ -77,11 +77,28 @@ export class SelectionManager {
     if (!range) return [];
 
     const blocks: HTMLElement[] = [];
+    const seen = new Set<HTMLElement>();
     const blockTags = ['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'LI', 'TD', 'TH', 'DIV'];
+    const nestedContainerTags = new Set(['DIV', 'BLOCKQUOTE', 'LI', 'TD', 'TH']);
+
+    const addWithCanonicalHead = (el: HTMLElement) => {
+      const splitOf = el.getAttribute('data-rye-split-of');
+      if (splitOf) {
+        const head = this.rootElement.querySelector<HTMLElement>(`[data-rye-split-id="${splitOf}"]`);
+        if (head && this.isEditableBlock(head) && !seen.has(head)) {
+          seen.add(head);
+          blocks.push(head);
+        }
+      }
+      if (!seen.has(el)) {
+        seen.add(el);
+        blocks.push(el);
+      }
+    };
 
     // Find closest block to start
-    let startEl: HTMLElement | null = range.startContainer instanceof HTMLElement 
-      ? range.startContainer 
+    let startEl: HTMLElement | null = range.startContainer instanceof HTMLElement
+      ? range.startContainer
       : range.startContainer.parentElement;
 
     while (startEl && startEl !== this.rootElement) {
@@ -93,25 +110,28 @@ export class SelectionManager {
 
     if (range.collapsed) {
       if (startEl && this.isEditableBlock(startEl)) {
-        return [startEl];
+        addWithCanonicalHead(startEl);
+        return blocks;
       }
-      // If root element directly contains text, wrap or return
       return [];
     }
 
-    // Multi-block selection
+    // Multi-block selection: always walk from rootElement so deeply nested inline spans never hide their parent <p>
     const walker = document.createTreeWalker(
-      range.commonAncestorContainer === this.rootElement 
-        ? this.rootElement 
-        : (range.commonAncestorContainer.parentElement || this.rootElement),
+      this.rootElement,
       NodeFilter.SHOW_ELEMENT,
       {
         acceptNode: (node: Node) => {
           const el = node as HTMLElement;
           if (blockTags.includes(el.tagName) && this.isEditableBlock(el)) {
-            if (range.intersectsNode(el)) {
-              return NodeFilter.FILTER_ACCEPT;
+            if (nestedContainerTags.has(el.tagName) && el.querySelector('p, h1, h2, h3, h4, h5, h6, li, td, th')) {
+              return NodeFilter.FILTER_SKIP;
             }
+            try {
+              if (range.intersectsNode(el)) {
+                return NodeFilter.FILTER_ACCEPT;
+              }
+            } catch {}
           }
           return NodeFilter.FILTER_SKIP;
         }
@@ -120,12 +140,12 @@ export class SelectionManager {
 
     let currentNode = walker.nextNode();
     while (currentNode) {
-      blocks.push(currentNode as HTMLElement);
+      addWithCanonicalHead(currentNode as HTMLElement);
       currentNode = walker.nextNode();
     }
 
     if (blocks.length === 0 && startEl && this.isEditableBlock(startEl)) {
-      blocks.push(startEl);
+      addWithCanonicalHead(startEl);
     }
 
     return blocks;

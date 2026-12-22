@@ -485,14 +485,24 @@ export class PaginationManager {
     return total;
   }
 
+  private getPageScaleY(pageEl: HTMLElement, pageRectHeight?: number): number {
+    const rectH = pageRectHeight ?? pageEl.getBoundingClientRect().height;
+    const layoutH = pageEl.offsetHeight;
+    if (rectH > 0 && layoutH > 0) {
+      return rectH / layoutH;
+    }
+    return 1;
+  }
+
   private getPrintableBottom(pageEl: HTMLElement): number | null {
     if (typeof pageEl.getBoundingClientRect !== 'function') return null;
     try {
       const pageRect = pageEl.getBoundingClientRect();
       if (pageRect.height <= 0) return null;
+      const scaleY = this.getPageScaleY(pageEl, pageRect.height);
       const comp = window.getComputedStyle(pageEl);
       const paddingBottom = parseFloat(comp.paddingBottom) || 94.5;
-      return pageRect.bottom - paddingBottom;
+      return pageRect.bottom - paddingBottom * scaleY;
     } catch {
       return null;
     }
@@ -634,9 +644,18 @@ export class PaginationManager {
   ): boolean {
     const printableBottom = this.getPrintableBottom(pageEl);
     if (printableBottom === null) return false;
+    const scaleY = this.getPageScaleY(pageEl);
+    const clipTol = 0.35 * scaleY;
+    let minLinePx = 15 * scaleY;
+    try {
+      const compLh = parseFloat(window.getComputedStyle(block).lineHeight);
+      if (!isNaN(compLh) && compLh > 0) {
+        minLinePx = Math.max(10, compLh * 0.85) * scaleY;
+      }
+    } catch {}
 
     const blockRect = block.getBoundingClientRect();
-    if (blockRect.height > 0 && blockRect.top > printableBottom - 16) {
+    if (blockRect.height > 0 && blockRect.top > printableBottom - minLinePx) {
       return false;
     }
 
@@ -661,7 +680,7 @@ export class PaginationManager {
           const lastRectBottom = rects[rects.length - 1].bottom;
           if (lastRectBottom > bottom) bottom = lastRectBottom;
         }
-        if (bottom <= printableBottom + 0.5) {
+        if (bottom <= printableBottom + clipTol) {
           bestFit = mid;
           lo = mid + 1;
         } else {
@@ -712,8 +731,8 @@ export class PaginationManager {
     if (
       beforeRect &&
       afterRect &&
-      afterRect.bottom > printableBottom + 0.5 &&
-      Math.abs(afterRect.top - beforeRect.top) < 8
+      afterRect.bottom > printableBottom + clipTol &&
+      Math.abs(afterRect.top - beforeRect.top) < 8 * scaleY
     ) {
       let prevLineEnd = splitPos - 1;
       while (prevLineEnd > 0) {
@@ -808,6 +827,7 @@ export class PaginationManager {
   private splitOverflowingTable(pageEl: HTMLElement, table: HTMLTableElement, nextPage: HTMLElement): boolean {
     const printableBottom = this.getPrintableBottom(pageEl);
     if (printableBottom === null) return false;
+    const tblTol = 0.35 * this.getPageScaleY(pageEl);
 
     const tbody = table.querySelector('tbody') || table;
     const rows = Array.from(tbody.children).filter(el => el.tagName === 'TR') as HTMLTableRowElement[];
@@ -815,7 +835,7 @@ export class PaginationManager {
 
     let firstOverflowIdx = -1;
     for (let r = 1; r < rows.length; r++) {
-      if (rows[r].getBoundingClientRect().bottom > printableBottom + 1) {
+      if (rows[r].getBoundingClientRect().bottom > printableBottom + tblTol) {
         firstOverflowIdx = r;
         break;
       }
@@ -865,9 +885,10 @@ export class PaginationManager {
       try {
         const pageRect = pageEl.getBoundingClientRect();
         if (pageRect.height > 0) {
+          const scaleY = this.getPageScaleY(pageEl, pageRect.height);
           const comp = window.getComputedStyle(pageEl);
           const paddingBottom = parseFloat(comp.paddingBottom) || 94.5;
-          const printableBottom = pageRect.bottom - paddingBottom;
+          const printableBottom = pageRect.bottom - paddingBottom * scaleY;
 
           let maxBottom = 0;
           for (let k = 0; k < children.length; k++) {
@@ -876,7 +897,7 @@ export class PaginationManager {
           }
 
           if (maxBottom > pageRect.top) {
-            return maxBottom > printableBottom + 1;
+            return maxBottom > printableBottom + 0.35 * scaleY;
           }
         }
       } catch {}
@@ -1304,11 +1325,13 @@ export class PaginationManager {
           if (kids.length === 0) break;
 
           const printableBottom = this.getPrintableBottom(curPage);
+          const scaleY = this.getPageScaleY(curPage);
+          const clipTol = 0.35 * scaleY;
           let firstOverflowIdx = -1;
 
           if (printableBottom !== null) {
             for (let k = 0; k < kids.length; k++) {
-              if (kids[k].getBoundingClientRect().bottom > printableBottom + 1) {
+              if (kids[k].getBoundingClientRect().bottom > printableBottom + clipTol) {
                 firstOverflowIdx = k;
                 break;
               }
@@ -1331,16 +1354,23 @@ export class PaginationManager {
             typeof overflowBlock.getBoundingClientRect === 'function'
               ? overflowBlock.getBoundingClientRect()
               : null;
+          let minLineFitPx = 15 * scaleY;
+          try {
+            const compLh = parseFloat(window.getComputedStyle(overflowBlock).lineHeight);
+            if (!isNaN(compLh) && compLh > 0) {
+              minLineFitPx = Math.max(10, compLh * 0.85) * scaleY;
+            }
+          } catch {}
 
           let didSplit = false;
           if (
             overflowBlock.tagName === 'TABLE' &&
-            (firstOverflowIdx === 0 || (printableBottom !== null && obRect !== null && obRect.top <= printableBottom - 30))
+            (firstOverflowIdx === 0 || (printableBottom !== null && obRect !== null && obRect.top <= printableBottom - 30 * scaleY))
           ) {
             didSplit = this.splitOverflowingTable(curPage, overflowBlock as HTMLTableElement, nextPage);
           } else if (
             this.isSplittableTextBlock(overflowBlock) &&
-            (firstOverflowIdx === 0 || (printableBottom !== null && obRect !== null && obRect.top <= printableBottom - 18))
+            (firstOverflowIdx === 0 || (printableBottom !== null && obRect !== null && obRect.top <= printableBottom - minLineFitPx))
           ) {
             didSplit = this.splitOverflowingBlock(curPage, overflowBlock, nextPage);
           }
@@ -1381,7 +1411,8 @@ export class PaginationManager {
         const bottomSections = this.splitBottomSections(this.templateSpec.bottomHtml);
         let targetPage = pages[pages.length - 1];
 
-        for (const section of bottomSections) {
+        for (let secIdx = 0; secIdx < bottomSections.length; secIdx++) {
+          const section = bottomSections[secIdx];
           let sectionBlock: HTMLElement;
           if (section.editableSlot === 'ekIcerik') {
             sectionBlock = document.createElement('div');
@@ -1407,6 +1438,9 @@ export class PaginationManager {
               section.label,
               section.html
             );
+          }
+          if (secIdx === bottomSections.length - 1) {
+            sectionBlock.classList.add('rye-tpl-bottom-last');
           }
           const tailFooter =
             targetPage.querySelector(':scope > .rye-tpl-page-footer') ||
@@ -1814,17 +1848,18 @@ export class PaginationManager {
   }
 
   /**
-   * Editörün iç HiQPdf kalibrasyon stillerinin (letter-spacing: -0.52px / word-spacing: -0.25px)
-   * kopyala-yapıştır veya tarayıcı serileştirmesiyle belge HTML'ine sızmasını temizler.
+   * Editörün iç HiQPdf kalibrasyon stillerinin (letter-spacing: -0.0375em / word-spacing: -0.0156em
+   * veya tarayıcının hesapladığı negatif px karşılıklarının) kopyala-yapıştır veya contenteditable
+   * satır birleştirmesiyle belge HTML'ine sızmasını temizler.
    */
   private stripCalibrationInlineStyles(root: HTMLElement): void {
     root.querySelectorAll<HTMLElement>('[style]').forEach((el) => {
       const ls = (el.style.letterSpacing || '').trim().toLowerCase();
-      if (/^-0\.(?:45|51|52|55|58|6|60|62|64|65)px$/.test(ls)) {
+      if (/^-(?:0\.\d+|[1-4](?:\.\d+)?)(?:px|em|pt)$/.test(ls)) {
         el.style.removeProperty('letter-spacing');
       }
       const ws = (el.style.wordSpacing || '').trim().toLowerCase();
-      if (/^-0\.(?:2|25|3|35)px$/.test(ws)) {
+      if (/^-(?:0\.\d+|[1-4](?:\.\d+)?)(?:px|em|pt)$/.test(ws)) {
         el.style.removeProperty('word-spacing');
       }
       if (!el.getAttribute('style')?.trim()) {
