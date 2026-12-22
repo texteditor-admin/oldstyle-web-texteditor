@@ -1719,11 +1719,18 @@
   word-spacing: -0.25px;
 }
 
-.rye-editable.rye-template-active .rye-page > p,
-.rye-editable.rye-template-active .rye-page > div:not([data-rye-locked="true"]) {
+.rye-editable.rye-template-active .rye-page > p {
   line-height: var(--rye-tpl-line-height, 1.25);
   text-indent: var(--rye-tpl-p-indent, 0);
   margin-bottom: var(--rye-tpl-para-spacing, 11px);
+  white-space: normal;
+}
+
+.rye-editable.rye-template-active .rye-page > div:not([data-rye-locked="true"]) {
+  line-height: var(--rye-tpl-line-height, 1.25);
+  text-indent: var(--rye-tpl-p-indent, 0);
+  margin-bottom: 0;
+  white-space: normal;
 }
 
 .rye-editable.rye-template-active .rye-page > p:empty::before {

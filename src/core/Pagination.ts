@@ -274,9 +274,29 @@ export class PaginationManager {
     // Düzenlenebilir blokların içine yanlışlıkla yapışmış kilitli şablon kalıntılarını temizle
     // ve doğrudan .rye-page altında kalan çıplak metin/satır içi düğümleri <p> içine sar
     const inlineTags = new Set(['SPAN', 'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'SUB', 'SUP', 'FONT', 'A', 'BR']);
+    const blockChildTags = new Set(['P', 'DIV', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'UL', 'OL', 'TABLE', 'BLOCKQUOTE']);
     pages.forEach((pg) => {
       this.getEditableChildren(pg).forEach((blk) => {
         blk.querySelectorAll('[data-rye-locked="true"], .rye-page-footer-badge, .rye-tpl-page-footer, .rye-tpl-page-header').forEach(el => el.remove());
+
+        // Yapıştırılan içerik birden fazla paragrafı tek bir düz <div> içine sardıysa
+        // sayfa bölünmesinin doğru çalışması için sarmalayıcıyı aç
+        if (blk.tagName === 'DIV' && blk.parentElement === pg) {
+          const st = blk.getAttribute('style') || '';
+          const hasBoxStyle = /border|background|display\s*:\s*(?:flex|grid|table)|padding|page-break-inside\s*:\s*avoid|break-inside\s*:\s*avoid/i.test(st);
+          if (!hasBoxStyle) {
+            const directBlockKids = Array.from(blk.children).filter(c => blockChildTags.has(c.tagName));
+            const hasDirectText = Array.from(blk.childNodes).some(
+              n => n.nodeType === Node.TEXT_NODE && (n.nodeValue || '').trim().length > 0
+            );
+            if (directBlockKids.length > 0 && !hasDirectText) {
+              while (blk.firstChild) {
+                pg.insertBefore(blk.firstChild, blk);
+              }
+              blk.remove();
+            }
+          }
+        }
       });
 
       const rawNodes = Array.from(pg.childNodes);

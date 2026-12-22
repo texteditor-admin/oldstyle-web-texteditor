@@ -272,6 +272,9 @@ export class ResmiYaziEditor extends Emitter {
     this.editable.addEventListener('focus', () => {
       ResmiYaziEditor.lastActiveInstance = this;
       this.container.classList.add('is-focused');
+      try {
+        document.execCommand('defaultParagraphSeparator', false, 'p');
+      } catch {}
     });
     this.editable.addEventListener('blur', () => {
       this.container.classList.remove('is-focused');
